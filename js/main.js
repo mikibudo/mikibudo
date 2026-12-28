@@ -551,7 +551,7 @@ function assistedAim() {
 function updateFlight(dt) {
   const st = S.stats(myShip());
   const turn = st.turn * dt;
-  const dead = 0.06;
+  const dead = touch.on ? 0.015 : 0.06;
   const axis = (v) => (Math.abs(v) < dead ? 0 : v);
   let yaw = -axis(mouse.x);
   let pitch = -axis(mouse.y);

@@ -1,5 +1,6 @@
 // Thumb controls for phones and tablets: steer on the left, shoot on the right.
 const RADIUS = 56;
+const TURN = 0.55; // share of the ship's full turning speed at the joystick's edge
 
 export function createTouch({ steer, fire, boost, throttle, action }) {
   const $ = (id) => document.getElementById(id);
@@ -36,8 +37,8 @@ export function createTouch({ steer, fire, boost, throttle, action }) {
     const len = Math.hypot(x, y);
     if (len > 1) { x /= len; y /= len; }
     knob.style.transform = `translate(${x * RADIUS}px, ${y * RADIUS}px)`;
-    // Gentle near the centre for aiming, full turn at the edge.
-    const k = Math.min(1, len) ** 0.6;
+    // Gentle near the centre for aiming, faster towards the edge.
+    const k = TURN * Math.min(1, len) ** 0.6;
     steer(x * k, y * k);
   };
   hold(zone, {
