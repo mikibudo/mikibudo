@@ -1,0 +1,162 @@
+// Station menus, star map and messages.
+import { SYSTEMS, SHIPS, COMMODITIES, UPGRADES, MAX_UPGRADE } from './data.js';
+import * as S from './state.js';
+
+const $ = (id) => document.getElementById(id);
+const cr = (n) => `${Math.round(n).toLocaleString('en-US')} cr`;
+
+export function createUI(app) {
+  const panel = $('panel');
+  let tab = 'market';
+  let actions = {};
+  let timer;
+
+  panel.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-act]');
+    if (!b || b.disabled) return;
+    actions[b.dataset.act]?.(b.dataset.arg);
+  });
+
+  const button = (act, arg, label, disabled = false, cls = '') =>
+    `<button class="${cls}" data-act="${act}" data-arg="${arg}" ${disabled ? 'disabled' : ''}>${label}</button>`;
+
+  function close() {
+    panel.hidden = true;
+  }
+
+  function message(text) {
+    $('msg').textContent = text;
+    clearTimeout(timer);
+    timer = setTimeout(() => { $('msg').textContent = ''; }, 5000);
+  }
+
+  function statLine(s) {
+    return `Hull ${s.hull} · Shield ${s.shield} · Cargo ${s.cargo} · Speed ${s.speed} · Guns ${s.guns} × ${s.damage}`;
+  }
+
+  function market(g) {
+    const rows = COMMODITIES.map((c) => {
+      const p = S.price(g, g.system, g.station, c.id);
+      const have = g.cargo[c.id] || 0;
+      const avg = have ? Math.round(g.paid[c.id] / have) : null;
+      const gain = avg === null ? '' : `<small class="${p.sell >= avg ? 'up' : 'down'}">paid ${avg}</small>`;
+      const noBuy = g.credits < p.buy || S.cargoFree(g) < 1;
+      return `<tr><td>${c.name}</td><td>${p.buy}</td><td>${p.sell}</td><td>${have} ${gain}</td>
+        <td>${button('buy', `${c.id}:1`, 'Buy 1', noBuy)}${button('buy', `${c.id}:9999`, 'Max', noBuy)}</td>
+        <td>${button('sell', `${c.id}:1`, 'Sell 1', !have)}${button('sell', `${c.id}:9999`, 'All', !have)}</td></tr>`;
+    }).join('');
+    return `<table><tr><th>Goods</th><th>Buy</th><th>Sell</th><th>You have</th><th></th><th></th></tr>${rows}</table>`;
+  }
+
+  function shipyard(g) {
+    const forSale = S.stationAt(g.system, g.station).ships;
+    if (!forSale.length) return '<p>This outpost has no shipyard. You can still switch or sell ships under My ships.</p>';
+    return forSale.map((type) => {
+      const s = SHIPS[type];
+      return `<div class="card"><div><b>${s.name}</b> <em>${s.role}</em><br><small>${statLine(s)}</small></div>
+        <div>${button('buyShip', type, `Buy ${cr(s.price)}`, g.credits < s.price)}</div></div>`;
+    }).join('');
+  }
+
+  function fleet(g) {
+    return g.fleet.map((ship, i) => {
+      const s = S.stats(ship);
+      const flying = i === g.active;
+      const tooSmall = S.cargoUsed(g) > s.cargo;
+      return `<div class="card"><div><b>${s.name}</b> <em>${flying ? 'You are flying this ship' : s.role}</em><br><small>${statLine(s)}</small>
+        ${!flying && tooSmall ? '<br><small class="down">Sell some cargo before switching to this ship.</small>' : ''}</div>
+        <div>${flying ? '' : button('switch', i, 'Fly this', tooSmall) + button('sellShip', i, `Sell ${cr(S.shipValue(ship))}`)}</div></div>`;
+    }).join('');
+  }
+
+  function upgrades(g) {
+    const ship = S.activeShip(g);
+    return `<p>Upgrades for your ${SHIPS[ship.type].name}.</p>` + Object.entries(UPGRADES).map(([key, u]) => {
+      const lvl = ship.up[key];
+      const maxed = lvl >= MAX_UPGRADE;
+      const cost = S.upgradeCost(ship, key);
+      return `<div class="card"><div><b>${u.name}</b> <em>level ${lvl}/${MAX_UPGRADE}</em><br><small>+${Math.round(u.step * 100)}% per level</small></div>
+        <div>${button('upgrade', key, maxed ? 'Maxed' : `Upgrade ${cr(cost)}`, maxed || g.credits < cost)}</div></div>`;
+    }).join('');
+  }
+
+  const help = () => `<ul class="help">
+    <li><b>Mouse</b> or <b>arrow keys</b>: steer. Keep the pointer near the centre to fly straight.</li>
+    <li><b>W / S</b>: faster / slower. <b>A / D</b>: roll. <b>Shift</b>: boost.</li>
+    <li><b>Space</b> or <b>left click</b>: fire.</li>
+    <li><b>T</b>: choose a station. <b>J</b>: quantum travel to it. <b>F</b>: dock when close.</li>
+    <li><b>N</b>: star map, to travel or jump to another system.</li>
+    <li><b>Making money:</b> buy goods where they are cheap and sell them in another place. Pirates pay a bounty.</li></ul>
+    ${button('reset', 'ask', 'Start a new game', false, 'quiet')}`;
+
+  const TABS = { market: ['Market', market], shipyard: ['Shipyard', shipyard], fleet: ['My ships', fleet], upgrades: ['Upgrades', upgrades], help: ['How to play', help] };
+
+  function openStation() {
+    const g = app.game();
+    const st = S.stationAt(g.system, g.station);
+    const planet = SYSTEMS[g.system].planets[g.station].name;
+    panel.hidden = false;
+    const scroll = panel.scrollTop;
+    panel.innerHTML = `<header><div><h1>${st.name}</h1><small>${planet} · ${SYSTEMS[g.system].name} system</small></div>
+      <div class="wallet"><b>${cr(g.credits)}</b><small>Cargo ${S.cargoUsed(g)}/${S.stats(S.activeShip(g)).cargo} · ${g.kills} pirates destroyed</small></div></header>
+      <nav>${Object.entries(TABS).map(([k, [label]]) => button('tab', k, label, false, k === tab ? 'on' : '')).join('')}
+      ${button('launch', '', 'Launch ▶', false, 'go')}</nav>
+      <section>${TABS[tab][1](g)}</section>`;
+    panel.scrollTop = scroll;
+    const done = (ok) => { if (ok) app.changed(); openStation(); };
+    const trade = (fn) => (arg) => { const [id, n] = arg.split(':'); done(fn(app.game(), id, Number(n))); };
+    actions = {
+      tab: (k) => { tab = k; openStation(); },
+      launch: () => { close(); app.launch(); },
+      buy: trade(S.buyCargo),
+      sell: trade(S.sellCargo),
+      buyShip: (t) => { const ok = S.buyShip(app.game(), t); if (ok) { tab = 'fleet'; message(`You bought a ${SHIPS[t].name}. Choose "Fly this" to use it.`); } done(ok); },
+      switch: (i) => done(S.switchShip(app.game(), Number(i))),
+      sellShip: (i) => done(S.sellShip(app.game(), Number(i))),
+      upgrade: (k) => done(S.buyUpgrade(app.game(), k)),
+      reset: (step) => {
+        const btn = panel.querySelector('[data-act="reset"]');
+        if (step === 'ask') { btn.dataset.arg = 'yes'; btn.textContent = 'Click again to erase your save'; return; }
+        try { localStorage.removeItem('starfarer-save-v1'); } catch { /* storage unavailable */ }
+        Object.assign(app.game(), S.newGame(), { home: { system: 'solace', station: 0 } });
+        location.reload();
+      },
+    };
+  }
+
+  function openMap(local) {
+    const g = app.game();
+    const here = SYSTEMS[g.system];
+    const lines = [];
+    for (const [id, s] of Object.entries(SYSTEMS)) {
+      for (const to of s.links) {
+        if (id < to) lines.push(`<line x1="${s.map[0]}" y1="${s.map[1]}" x2="${SYSTEMS[to].map[0]}" y2="${SYSTEMS[to].map[1]}"/>`);
+      }
+    }
+    const dots = Object.entries(SYSTEMS).map(([id, s]) =>
+      `<circle cx="${s.map[0]}" cy="${s.map[1]}" r="${id === g.system ? 4.5 : 3}" fill="#${s.star.toString(16).padStart(6, '0')}"/>
+       <text x="${s.map[0]}" y="${s.map[1] + 10}">${s.name}${id === g.system ? ' (here)' : ''}</text>`).join('');
+    panel.hidden = false;
+    panel.innerHTML = `<header><h1>Star map</h1>${button('close', '', 'Close (N)', false, 'quiet')}</header>
+      <svg viewBox="0 0 100 100">${lines.join('')}${dots}</svg>
+      <h2>Jump to another system</h2>
+      ${here.links.map((id) => button('jump', id, `${SYSTEMS[id].name} · danger ${'★'.repeat(SYSTEMS[id].danger)}`)).join('')}
+      <h2>Quantum travel in ${here.name}</h2>
+      ${local.map((s, i) => button('travel', i, `${s.name} (${s.planet}) · ${s.dist} m`)).join('')}`;
+    actions = {
+      close: () => { close(); app.closeMap(); },
+      jump: (id) => { close(); app.jump(id); },
+      travel: (i) => { close(); app.travel(Number(i)); },
+    };
+  }
+
+  function dead(fee, station, onContinue) {
+    panel.hidden = false;
+    panel.innerHTML = `<header><h1>Ship destroyed</h1></header>
+      <p>Your escape pod reached ${station}. Insurance cost ${cr(fee)} and your cargo is lost. You keep your ships.</p>
+      ${button('continue', '', 'Continue', false, 'go')}`;
+    actions = { continue: onContinue };
+  }
+
+  return { openStation, openMap, dead, message, close };
+}
