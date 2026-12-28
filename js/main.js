@@ -9,6 +9,7 @@ import { makeShip, makeStation, makeRocks, setThrust } from './models.js';
 import { makePlanet, makeSky } from './planets.js';
 import { makeFx, sprite } from './fx.js';
 import { createUI } from './ui.js';
+import { createTouch } from './touch.js';
 import { createNet, cleanName } from './net.js';
 
 const SAVE_KEY = 'starfarer-save-v1';
@@ -20,20 +21,24 @@ const $ = (id) => document.getElementById(id);
 const V = THREE.Vector3;
 const FORWARD = new V(0, 0, -1);
 
+// Phones get smaller textures and buffers so they stay fast and do not run out of memory.
+const PHONE = matchMedia('(hover: none) and (pointer: coarse)').matches;
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(65, 1, 0.5, 40000);
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: PHONE ? 2 : 4 }));
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.6, 1);
 composer.addPass(new RenderPass(scene, camera));
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
 // Lowers the resolution, then the glow, if the computer cannot keep up.
-const quality = { level: 0, slow: 0, locked: false };
+const quality = { level: PHONE ? 1 : 0, slow: 0, locked: false };
+// Widen the view on tall screens so the ship and its surroundings still fit.
+const baseFov = () => Math.min(95, Math.max(65, (2 * Math.atan(Math.tan(0.46) / (innerWidth / innerHeight)) * 180) / Math.PI));
 function resize() {
   const ratio = Math.min(devicePixelRatio, [2, 1.25, 1, 0.75][quality.level]);
   renderer.setPixelRatio(ratio);
@@ -42,6 +47,7 @@ function resize() {
   composer.setSize(innerWidth, innerHeight);
   bloom.enabled = quality.level < 3;
   camera.aspect = innerWidth / innerHeight;
+  camera.fov = baseFov();
   camera.updateProjectionMatrix();
 }
 function watchSpeed(ms) {
@@ -57,7 +63,7 @@ const sunDir = SUN_POS.clone().normalize();
 scene.add(new THREE.AmbientLight(0x8899bb, 0.12));
 const sun = new THREE.DirectionalLight(0xffffff, 3.6);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.setScalar(PHONE ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 10, far: 200 });
 sun.shadow.bias = -0.0006;
 sun.shadow.normalBias = 0.05;
@@ -108,7 +114,17 @@ const inFlight = () => mode === 'flight' || mode === 'map';
 const keys = new Set();
 const mouse = { x: 0, y: 0, down: false };
 
+const touch = createTouch({
+  steer: (x, y) => { mouse.x = x; mouse.y = y; },
+  fire: (v) => { mouse.down = v; },
+  boost: (v) => { if (v) keys.add('ShiftLeft'); else keys.delete('ShiftLeft'); },
+  throttle: (v) => { player.throttle = v; },
+  action: command,
+});
+const hint = (press, tap) => (touch.on ? tap : press);
+
 const ui = createUI({
+  touch: () => touch.on,
   game: () => G,
   changed: () => { save(); refreshShipMesh(); },
   launch,
@@ -237,7 +253,7 @@ function enterArena(type) {
   arena = S.newShip(type);
   if (fresh) { net.resetScore(); G.system = 'arena'; loadSystem('arena'); }
   arenaSpawn();
-  ui.message('Welcome to the Arena. Destroy other pilots! Press N for scores.');
+  ui.message(`Welcome to the Arena. Destroy other pilots! ${hint('Press N', 'Tap Map')} for scores.`);
 }
 
 function leaveArena() {
@@ -331,7 +347,7 @@ function loadSystem(id) {
   const sys = SYSTEMS[id];
   const seed = 1 + Object.keys(SYSTEMS).indexOf(id) * 13.7;
   sky?.dispose();
-  sky = makeSky(renderer, sys, seed, sunDir);
+  sky = makeSky(renderer, sys, seed, sunDir, PHONE ? 512 : 1024);
   scene.background = sky.background;
   scene.environment = sky.environment;
   const star = new THREE.Mesh(new THREE.SphereGeometry(330, 48, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(sys.star).lerp(new THREE.Color(0xffffff), 0.5).multiplyScalar(9) }));
@@ -342,7 +358,7 @@ function loadSystem(id) {
   sun.color.set(sys.star).lerp(new THREE.Color(0xffffff), 0.6);
   stations = sys.planets.map((p, i) => {
     const center = new V(...p.pos);
-    const planet = makePlanet(renderer, p, seed + i * 5.3, sunDir);
+    const planet = makePlanet(renderer, p, seed + i * 5.3, sunDir, PHONE ? 1024 : 2048);
     planet.position.copy(center);
     world.add(planet);
     const mesh = makeStation();
@@ -392,7 +408,7 @@ function launch() {
   player.throttle = 0.3;
   target = (G.station + 1) % stations.length;
   ambush = 25;
-  ui.message(`Launched from ${stations[G.station].name}. Press N for the star map.`);
+  ui.message(`Launched from ${stations[G.station].name}. ${hint('Press N', 'Tap Map')} for the star map.`);
 }
 
 function nearest() {
@@ -435,7 +451,7 @@ function jump(id) {
   target = 0;
   mode = 'flight';
   ambush = 8;
-  ui.message(`Arrived in ${SYSTEMS[id].name}. Press J to travel to a station.`);
+  ui.message(`Arrived in ${SYSTEMS[id].name}. ${hint('Press J', 'Tap Travel')} to go to a station.`);
 }
 
 function clearCombat() {
@@ -517,6 +533,21 @@ function crosses(from, to, center, radius) {
   return closest.distanceTo(center) < radius;
 }
 
+// A thumb is less exact than a mouse, so touch shots bend slightly to a target near the crosshair.
+function assistedAim() {
+  const ahead = FORWARD.clone().applyQuaternion(player.quat);
+  let best = null, small = 0.09;
+  const foes = [...enemies.map((e) => [e.pos, e.quat, e.speed]), ...[...remotes.values()].map((m) => [m.mesh.position, m.mesh.quaternion, m.pilot.speed])];
+  for (const [pos, quat, speed] of foes) {
+    const dist = pos.distanceTo(player.pos);
+    if (dist > 800) continue;
+    const to = FORWARD.clone().applyQuaternion(quat).multiplyScalar((speed * dist) / 700).add(pos).sub(player.pos).normalize();
+    const angle = to.angleTo(ahead);
+    if (angle < small) { small = angle; best = to; }
+  }
+  return best ? new THREE.Quaternion().setFromUnitVectors(ahead, best).multiply(player.quat) : player.quat;
+}
+
 function updateFlight(dt) {
   const st = S.stats(myShip());
   const turn = st.turn * dt;
@@ -559,7 +590,7 @@ function updateFlight(dt) {
   if ((keys.has('Space') || mouse.down) && player.cool <= 0) {
     player.cool = st.cooldown;
     net.shot();
-    fire('player', player.pos, player.quat, st.damage, st.guns === 4 ? [-3.5, -1.8, 1.8, 3.5] : [-2.5, 2.5]);
+    fire('player', player.pos, touch.on ? assistedAim() : player.quat, st.damage, st.guns === 4 ? [-3.5, -1.8, 1.8, 3.5] : [-2.5, 2.5]);
   }
   if (clock - player.lastHit > 5) player.shield = Math.min(st.shield, player.shield + st.shield * 0.12 * dt);
 
@@ -719,6 +750,7 @@ function foeEl(i) {
 
 function updateHud() {
   const flying = mode === 'flight' || mode === 'quantum';
+  touch.update({ flying: mode === 'flight', power: player.throttle, dock: !arena && nearest().d < DOCK_RANGE, arena: Boolean(arena) });
   $('hud').hidden = !flying;
   if (!flying) return;
   const st = S.stats(myShip());
@@ -731,7 +763,7 @@ function updateHud() {
   const t = stations[target];
   marker($('nav'), t.pos, `◇ ${t.name} ${Math.round(t.pos.distanceTo(player.pos))} m`);
   const n = nearest();
-  $('prompt').textContent = mode === 'flight' && !arena && n.d < DOCK_RANGE ? `Press F to dock at ${n.st.name}` : '';
+  $('prompt').textContent = mode === 'flight' && !touch.on && !arena && n.d < DOCK_RANGE ? `Press F to dock at ${n.st.name}` : '';
   $('nav').hidden = Boolean(arena);
   const foes = [
     ...enemies.map((e) => ({ cls: 'mark foe', pos: e.pos, label: `▣ ${e.name} ${Math.ceil((e.hp / e.max) * 100)}%` })),
@@ -757,7 +789,7 @@ function step(dt) {
     quantum.t = Math.min(1, quantum.t + dt / 3.5);
     const k = quantum.t * quantum.t * (3 - 2 * quantum.t);
     player.pos.lerpVectors(quantum.start, quantum.end, k);
-    camera.fov = 65 + Math.sin(quantum.t * Math.PI) * 35;
+    camera.fov = baseFov() + Math.sin(quantum.t * Math.PI) * 35;
     camera.updateProjectionMatrix();
     if (quantum.t === 1) {
       mode = 'flight';
@@ -787,28 +819,42 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+// Everything a key or an on-screen button can ask for.
+function command(what) {
+  if (mode === 'map' && what === 'map') { ui.close(); mode = 'flight'; return; }
+  if (mode !== 'flight') return;
+  if (what === 'map') {
+    mode = 'map';
+    keys.clear();
+    if (arena) ui.openArena();
+    else ui.openMap(stations.map((s) => ({ name: s.name, planet: s.planet, dist: Math.round(s.pos.distanceTo(player.pos)) })));
+    return;
+  }
+  if (arena) return;
+  if (what === 'dock' && nearest().d < DOCK_RANGE) dock();
+  if (what === 'next') target = (target + 1) % stations.length;
+  if (what === 'travel') startQuantum(target);
+}
+
 addEventListener('keydown', (e) => {
   if (e.target.closest?.('input')) return;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   keys.add(e.code);
   if (e.repeat) return;
-  if (mode === 'map' && (e.code === 'KeyN' || e.code === 'Escape')) { ui.close(); mode = 'flight'; return; }
-  if (mode !== 'flight') return;
-  if (e.code === 'KeyN') { mode = 'map'; keys.clear(); if (arena) { ui.openArena(); return; } ui.openMap(stations.map((s) => ({ name: s.name, planet: s.planet, dist: Math.round(s.pos.distanceTo(player.pos)) }))); }
-  if (arena) return;
-  if (e.code === 'KeyF' && nearest().d < DOCK_RANGE) dock();
-  if (e.code === 'KeyT') target = (target + 1) % stations.length;
-  if (e.code === 'KeyJ') startQuantum(target);
+  if (mode === 'map' && e.code === 'Escape') command('map');
+  const act = { KeyN: 'map', KeyF: 'dock', KeyT: 'next', KeyJ: 'travel' }[e.code];
+  if (act) command(act);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => { keys.clear(); mouse.down = false; });
-addEventListener('mousemove', (e) => {
+addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse' || touch.on) return;
   const r = Math.min(innerWidth, innerHeight) * 0.4;
   mouse.x = Math.max(-1, Math.min(1, (e.clientX - innerWidth / 2) / r));
   mouse.y = Math.max(-1, Math.min(1, (e.clientY - innerHeight / 2) / r));
 });
-$('view').addEventListener('mousedown', (e) => { if (e.button === 0) mouse.down = true; });
-addEventListener('mouseup', () => { mouse.down = false; });
+$('view').addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' && e.button === 0) mouse.down = true; });
+addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse') mouse.down = false; });
 
 function start(saved) {
   arena = null;
@@ -837,4 +883,4 @@ if (window.claude?.hot?.ready) window.claude.hot.ready(boot);
 else boot(window.claude?.hot?.data);
 
 // Used by the automated browser test.
-window.game = { net, remotes, enterArena, quality, camera, fx, get state() { return G; }, get mode() { return mode; }, get enemies() { return enemies; }, player, spawnPirates, step, loadSystem, dock, get stations() { return stations; } };
+window.game = { keys, mouse, net, remotes, enterArena, quality, camera, fx, get state() { return G; }, get mode() { return mode; }, get enemies() { return enemies; }, player, spawnPirates, step, loadSystem, dock, get stations() { return stations; } };

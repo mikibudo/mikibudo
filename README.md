@@ -21,6 +21,8 @@ It loads Three.js from cdn.jsdelivr.net, so it needs an internet connection.
 Mouse or arrows steer, W/S throttle, A/D roll, Shift boost, Space or click fire,
 T choose station, J quantum travel, F dock, N star map.
 
+Phones and tablets get on-screen controls: joystick on the left, Fire, Boost and speed on the right.
+
 ## Test
 
     node --test

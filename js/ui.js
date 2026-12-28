@@ -41,11 +41,11 @@ export function createUI(app) {
       const avg = have ? Math.round(g.paid[c.id] / have) : null;
       const gain = avg === null ? '' : `<small class="${p.sell >= avg ? 'up' : 'down'}">paid ${avg}</small>`;
       const noBuy = g.credits < p.buy || S.cargoFree(g) < 1;
-      return `<tr><td>${c.name}</td><td>${p.buy}</td><td>${p.sell}</td><td>${have} ${gain}</td>
+      return `<tr><td>${c.name}</td><td data-l="Buy">${p.buy}</td><td data-l="Sell">${p.sell}</td><td data-l="Have">${have} ${gain}</td>
         <td>${button('buy', `${c.id}:1`, 'Buy 1', noBuy)}${button('buy', `${c.id}:9999`, 'Max', noBuy)}</td>
         <td>${button('sell', `${c.id}:1`, 'Sell 1', !have)}${button('sell', `${c.id}:9999`, 'All', !have)}</td></tr>`;
     }).join('');
-    return `<table><tr><th>Goods</th><th>Buy</th><th>Sell</th><th>You have</th><th></th><th></th></tr>${rows}</table>`;
+    return `<table class="market"><tr><th>Goods</th><th>Buy</th><th>Sell</th><th>You have</th><th></th><th></th></tr>${rows}</table>`;
   }
 
   function shipyard(g) {
@@ -81,13 +81,17 @@ export function createUI(app) {
   }
 
   const help = () => `<ul class="help">
-    <li><b>Mouse</b> or <b>arrow keys</b>: steer. Keep the pointer near the centre to fly straight.</li>
+    ${app.touch() ? `<li><b>Left thumb</b>: put it anywhere on the left side and drag to steer.</li>
+    <li><b>Right thumb</b>: hold <b>Fire</b> to shoot or <b>Boost</b> to go faster. Slide the bar on the right edge to set your speed.</li>
+    <li><b>Next</b>: choose a station. <b>Travel</b>: quantum travel to it. <b>Dock</b> appears when you are close.</li>
+    <li><b>Map</b>: travel, find pilots, or jump to another system.</li>
+    <li>Turn your phone sideways for the best view.</li>` : `<li><b>Mouse</b> or <b>arrow keys</b>: steer. Keep the pointer near the centre to fly straight.</li>
     <li><b>W / S</b>: faster / slower. <b>A / D</b>: roll. <b>Shift</b>: boost.</li>
     <li><b>Space</b> or <b>left click</b>: fire.</li>
     <li><b>T</b>: choose a station. <b>J</b>: quantum travel to it. <b>F</b>: dock when close.</li>
-    <li><b>N</b>: star map, to travel or jump to another system.</li>
+    <li><b>N</b>: star map, to travel or jump to another system.</li>`}
     <li><b>Making money:</b> buy goods where they are cheap and sell them in another place. Pirates pay a bounty.</li>
-    <li><b>Other players:</b> open Multiplayer to fight in the Arena, or press N in flight to find pilots in your system.</li></ul>
+    <li><b>Other players:</b> open Multiplayer to fight in the Arena, or open the map in flight to find pilots in your system.</li></ul>
     ${button('reset', 'ask', 'Start a new game', false, 'quiet')}`;
 
   const TABS = { market: ['Market', market], multiplayer: ['Multiplayer', () => multiplayer()], shipyard: ['Shipyard', shipyard], fleet: ['My ships', fleet], upgrades: ['Upgrades', upgrades], help: ['How to play', help] };
@@ -132,7 +136,7 @@ export function createUI(app) {
   function openArena() {
     panel.hidden = false;
     panel.className = '';
-    panel.innerHTML = `<header><h1>Arena</h1><div>${button('close', '', 'Back to fight (N)', false, 'go')}${button('leave', '', 'Leave arena', false, 'quiet')}</div></header>
+    panel.innerHTML = `<header><h1>Arena</h1><div>${button('close', '', app.touch() ? 'Back to fight' : 'Back to fight (N)', false, 'go')}${button('leave', '', 'Leave arena', false, 'quiet')}</div></header>
       <p>You destroyed <b>${app.net().own.k}</b> and lost <b>${app.net().own.d.n}</b>.</p>${pilotBox(false)}<h2>Change ship</h2>${arenaShips()}`;
     actions = { close: () => { close(); app.closeMap(); }, leave: () => { close(); app.leaveArena(); }, arena: (t) => { close(); app.enterArena(t); } };
     fillPilots();
@@ -197,7 +201,7 @@ export function createUI(app) {
        <text x="${s.map[0]}" y="${s.map[1] + 10}">${s.name}${id === g.system ? ' (here)' : ''}</text>`).join('');
     panel.hidden = false;
     panel.className = '';
-    panel.innerHTML = `<header><h1>Star map</h1>${button('close', '', 'Close (N)', false, 'quiet')}</header>
+    panel.innerHTML = `<header><h1>Star map</h1>${button('close', '', app.touch() ? 'Close' : 'Close (N)', false, 'quiet')}</header>
       <svg viewBox="0 0 100 100">${lines.join('')}${dots}</svg>
       <h2>Jump to another system</h2>
       ${here.links.map((id) => button('jump', id, `${SYSTEMS[id].name} · danger ${'★'.repeat(SYSTEMS[id].danger)}`)).join('')}

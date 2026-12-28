@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Starfarer Trader</title>
-<meta name="claude:search" content="A 3D space trading and combat game played in the browser with keyboard and mouse. Play alone or live against friends in an arena. Fly several kinds of ships between planets and star systems, trade cargo, fight pirates, and buy, sell and upgrade ships.">
+<meta name="claude:search" content="A 3D space trading and combat game played in the browser with keyboard and mouse or phone touch controls. Play alone or live against friends in an arena. Fly several kinds of ships between planets and star systems, trade cargo, fight pirates, and buy, sell and upgrade ships.">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"}}</script>
 </head>
@@ -24,6 +24,18 @@
   <div id="keys">W/S speed · A/D roll · Space fire · T target · J travel · F dock · N map</div>
   <div id="prompt"></div>
   <div id="safe"></div>
+</div>
+<div id="touch" hidden>
+  <div id="stickzone"><div id="stick"><div id="knob"></div></div></div>
+  <div id="actions">
+    <button id="nextbtn" data-do="next">Next</button>
+    <button id="gobtn" data-do="travel">Travel</button>
+    <button data-do="map">Map</button>
+  </div>
+  <button id="dockbtn" data-do="dock" hidden>Dock</button>
+  <div id="boost" class="pad" role="button" aria-label="Boost">Boost</div>
+  <div id="fire" class="pad" role="button" aria-label="Fire">Fire</div>
+  <div id="slider" role="slider" aria-label="Speed"><i><u id="level"></u></i><span>Speed</span></div>
 </div>
 <div id="panel" hidden></div>
 <div id="tools"><claude-people></claude-people><claude-share></claude-share></div>

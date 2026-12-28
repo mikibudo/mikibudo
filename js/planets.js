@@ -131,16 +131,16 @@ void main(){
   gl_FragColor = vec4(tint*rim*(lit*1.25+.02),1.);
 }`;
 
-export function makePlanet(renderer, planet, seed, sunDir) {
+export function makePlanet(renderer, planet, seed, sunDir, detail = 2048) {
   const g = new THREE.Group();
   const targets = [];
   const tex = (pass, width) => { const rt = bake(renderer, planet, seed, pass, width); targets.push(rt); return rt.texture; };
   const r = planet.radius;
   const hasGlow = planet.kind === 'lava' || planet.kind === 'terran';
   const surface = new THREE.Mesh(new THREE.SphereGeometry(r, 128, 80), new THREE.MeshStandardMaterial({
-    map: tex(0, 2048), roughness: planet.kind === 'ice' ? 0.55 : 0.92, metalness: 0, envMapIntensity: 0.12,
-    ...(planet.kind === 'gas' ? {} : { bumpMap: tex(1, 2048), bumpScale: r * 0.035 }),
-    ...(hasGlow ? { emissive: 0xffffff, emissiveMap: tex(2, 2048), emissiveIntensity: planet.kind === 'lava' ? 1.6 : 0.55 } : {}),
+    map: tex(0, detail), roughness: planet.kind === 'ice' ? 0.55 : 0.92, metalness: 0, envMapIntensity: 0.12,
+    ...(planet.kind === 'gas' ? {} : { bumpMap: tex(1, detail), bumpScale: r * 0.035 }),
+    ...(hasGlow ? { emissive: 0xffffff, emissiveMap: tex(2, detail), emissiveIntensity: planet.kind === 'lava' ? 1.6 : 0.55 } : {}),
   }));
   if (planet.kind === 'terran') {
     // City lights show only on the night side.
@@ -154,7 +154,7 @@ totalEmissiveRadiance *= smoothstep(.12, -.15, dot(normalize(vNormal), (viewMatr
   let clouds = null;
   if (planet.clouds) {
     clouds = new THREE.Mesh(new THREE.SphereGeometry(r * 1.012, 96, 64), new THREE.MeshStandardMaterial({
-      map: tex(3, 2048), transparent: true, opacity: planet.clouds, roughness: 1, metalness: 0, depthWrite: false, envMapIntensity: 0.12,
+      map: tex(3, detail), transparent: true, opacity: planet.clouds, roughness: 1, metalness: 0, depthWrite: false, envMapIntensity: 0.12,
     }));
     g.add(clouds);
   }
@@ -210,7 +210,7 @@ void main(){
   gl_FragColor = vec4(col,1.);
 }`;
 
-export function makeSky(renderer, sys, seed, sunDir) {
+export function makeSky(renderer, sys, seed, sunDir, detail = 1024) {
   const scene = new THREE.Scene();
   const mat = new THREE.ShaderMaterial({
     uniforms: { a: { value: new THREE.Color(sys.sky[0]) }, b: { value: new THREE.Color(sys.sky[1]) }, sunDir: { value: sunDir }, sunCol: { value: new THREE.Color(sys.star) }, seed: { value: seed }, env: { value: 0 } },
@@ -223,7 +223,7 @@ export function makeSky(renderer, sys, seed, sunDir) {
     new THREE.CubeCamera(0.1, 100, rt).update(renderer, scene);
     return rt;
   };
-  const back = shoot(1024);
+  const back = shoot(detail);
   mat.uniforms.env.value = 1;
   const envCube = shoot(128);
   const pmrem = new THREE.PMREMGenerator(renderer);
