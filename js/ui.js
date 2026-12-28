@@ -90,6 +90,8 @@ export function createUI(app) {
     <li><b>Space</b> or <b>left click</b>: fire.</li>
     <li><b>T</b>: choose a station. <b>J</b>: quantum travel to it. <b>F</b>: dock when close.</li>
     <li><b>N</b>: star map, to travel or jump to another system.</li>`}
+    <li><b>On foot:</b> choose <b>Walk around the station</b> to visit the shops, the lounge and your ship in the hangar.</li>
+    <li><b>Your base:</b> choose <b>Go to my base</b>, then <b>Build</b>. Every piece is free. Walls snap to the edges of floor squares, and you can build up to 5 floors high.</li>
     <li><b>Making money:</b> buy goods where they are cheap and sell them in another place. Pirates pay a bounty.</li>
     <li><b>Other players:</b> open Multiplayer to fight in the Arena, or open the map in flight to find pilots in your system.</li></ul>
     ${button('reset', 'ask', 'Start a new game', false, 'quiet')}`;
@@ -150,7 +152,9 @@ export function createUI(app) {
     actions = { again: () => { close(); again(); }, leave: () => { close(); app.leaveArena(); } };
   }
 
-  function openStation() {
+  function openStation(show) {
+    if (typeof show === 'string') tab = show;
+    const walking = app.walking();
     const g = app.game();
     const st = S.stationAt(g.system, g.station);
     const planet = SYSTEMS[g.system].planets[g.station].name;
@@ -160,7 +164,8 @@ export function createUI(app) {
     panel.innerHTML = `<header><div><h1>${st.name}</h1><small>${planet} · ${SYSTEMS[g.system].name} system</small></div>
       <div class="wallet"><b>${cr(g.credits)}</b><small>Cargo ${S.cargoUsed(g)}/${S.stats(S.activeShip(g)).cargo} · ${g.kills} pirates destroyed</small></div></header>
       <nav>${Object.entries(TABS).map(([k, [label]]) => button('tab', k, label, false, k === tab ? 'on' : '')).join('')}
-      ${button('launch', '', 'Launch ▶', false, 'go')}</nav>
+      ${walking ? button('back', '', 'Back to walking', false, 'go') : button('launch', '', 'Launch ▶', false, 'go')}</nav>
+      ${walking ? '' : `<div class="visit">${button('walk', '', '🚶 Walk around the station')}${button('base', '', '🏠 Go to my base')}</div>`}
       <section>${TABS[tab][1](g)}</section>`;
     panel.scrollTop = scroll;
     fillPilots();
@@ -172,6 +177,9 @@ export function createUI(app) {
       tab: (k) => { tab = k; openStation(); },
       arena: (t) => { close(); app.enterArena(t); },
       launch: () => { close(); app.launch(); },
+      back: close,
+      walk: () => app.walkStation(),
+      base: () => app.walkBase(),
       buy: trade(S.buyCargo),
       sell: trade(S.sellCargo),
       buyShip: (t) => { const ok = S.buyShip(app.game(), t); if (ok) { tab = 'fleet'; message(`${SHIPS[t].name} bought. Choose "Fly this" to use it.`); } done(ok); },

@@ -2,44 +2,34 @@
 const RADIUS = 56;
 const TURN = 0.55; // share of the ship's full turning speed at the joystick's edge
 
-export function createTouch({ steer, fire, boost, throttle, action }) {
-  const $ = (id) => document.getElementById(id);
-  let on = matchMedia('(hover: none) and (pointer: coarse)').matches;
-  const apply = () => document.body.classList.toggle('touch', on);
-  apply();
-  // Laptops with touch screens switch to whatever is being used.
-  addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && !on) { on = true; apply(); } }, true);
-  addEventListener('keydown', () => { if (on && !matchMedia('(hover: none)').matches) { on = false; apply(); } });
+// Follow one finger on an element, whatever the other fingers do.
+export function hold(el, { down, move, up }) {
+  let id = null;
+  const end = (e) => { if (e.pointerId === id) { id = null; el.classList.remove('held'); up?.(); } };
+  el.addEventListener('pointerdown', (e) => {
+    if (id !== null) return;
+    e.preventDefault();
+    id = e.pointerId;
+    try { el.setPointerCapture(id); } catch { /* finger already lifted */ }
+    el.classList.add('held');
+    down?.(e);
+  });
+  el.addEventListener('pointermove', (e) => { if (e.pointerId === id) move?.(e); });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(type, end);
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+}
 
-  // Follow one finger on an element, whatever the other fingers do.
-  function hold(el, { down, move, up }) {
-    let id = null;
-    const end = (e) => { if (e.pointerId === id) { id = null; el.classList.remove('held'); up?.(); } };
-    el.addEventListener('pointerdown', (e) => {
-      if (id !== null) return;
-      e.preventDefault();
-      id = e.pointerId;
-      try { el.setPointerCapture(id); } catch { /* finger already lifted */ }
-      el.classList.add('held');
-      down?.(e);
-    });
-    el.addEventListener('pointermove', (e) => { if (e.pointerId === id) move?.(e); });
-    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(type, end);
-    el.addEventListener('contextmenu', (e) => e.preventDefault());
-  }
-
-  // The joystick appears wherever the left thumb lands.
-  const zone = $('stickzone'), stick = $('stick'), knob = $('knob');
+// A joystick that appears wherever the thumb lands. Returns a function that lets go of it.
+export function makeStick(zone, moved) {
+  const stick = zone.querySelector('.stick'), knob = zone.querySelector('.knob');
   let ox = 0, oy = 0;
-  const rest = () => { stick.style.left = stick.style.top = ''; knob.style.transform = ''; steer(0, 0); };
+  const rest = () => { stick.style.left = stick.style.top = ''; knob.style.transform = ''; moved(0, 0); };
   const drag = (e) => {
     let x = (e.clientX - ox) / RADIUS, y = (e.clientY - oy) / RADIUS;
     const len = Math.hypot(x, y);
     if (len > 1) { x /= len; y /= len; }
     knob.style.transform = `translate(${x * RADIUS}px, ${y * RADIUS}px)`;
-    // Gentle near the centre for aiming, faster towards the edge.
-    const k = TURN * Math.min(1, len) ** 0.6;
-    steer(x * k, y * k);
+    moved(x, y);
   };
   hold(zone, {
     down(e) {
@@ -52,7 +42,23 @@ export function createTouch({ steer, fire, boost, throttle, action }) {
     move: drag,
     up: rest,
   });
+  return rest;
+}
 
+export function createTouch({ steer, fire, boost, throttle, action }) {
+  const $ = (id) => document.getElementById(id);
+  let on = matchMedia('(hover: none) and (pointer: coarse)').matches;
+  const apply = () => document.body.classList.toggle('touch', on);
+  apply();
+  // Laptops with touch screens switch to whatever is being used.
+  addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && !on) { on = true; apply(); } }, true);
+  addEventListener('keydown', () => { if (on && !matchMedia('(hover: none)').matches) { on = false; apply(); } });
+
+  const rest = makeStick($('stickzone'), (x, y) => {
+    // Gentle near the centre for aiming, faster towards the edge.
+    const k = TURN * Math.hypot(x, y) ** 0.6;
+    steer(x * k, y * k);
+  });
   hold($('fire'), { down: () => fire(true), up: () => fire(false) });
   hold($('boost'), { down: () => boost(true), up: () => boost(false) });
   const slide = (e) => {

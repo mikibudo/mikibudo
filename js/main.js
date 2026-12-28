@@ -9,6 +9,7 @@ import { makeShip, makeStation, makeRocks, setThrust } from './models.js';
 import { makePlanet, makeSky } from './planets.js';
 import { makeFx, sprite } from './fx.js';
 import { createUI } from './ui.js';
+import { createWalk } from './walk.js';
 import { createTouch } from './touch.js';
 import { createNet, cleanName } from './net.js';
 
@@ -31,10 +32,12 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(65, 1, 0.5, 40000);
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: PHONE ? 2 : 4 }));
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.6, 1);
-composer.addPass(new RenderPass(scene, camera));
+const renderPass = new RenderPass(scene, camera);
+composer.addPass(renderPass);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
+let walk = null;
 // Lowers the resolution, then the glow, if the computer cannot keep up.
 const quality = { level: PHONE ? 1 : 0, slow: 0, locked: false };
 // Widen the view on tall screens so the ship and its surroundings still fit.
@@ -49,6 +52,7 @@ function resize() {
   camera.aspect = innerWidth / innerHeight;
   camera.fov = baseFov();
   camera.updateProjectionMatrix();
+  walk?.resize();
 }
 function watchSpeed(ms) {
   if (quality.locked || document.hidden || ms > 500) return;
@@ -126,7 +130,10 @@ const hint = (press, tap) => (touch.on ? tap : press);
 const ui = createUI({
   touch: () => touch.on,
   game: () => G,
-  changed: () => { save(); refreshShipMesh(); },
+  changed: () => { save(); refreshShipMesh(); if (walk.place) walk.refreshShip(); },
+  walking: () => Boolean(walk.place),
+  walkStation: () => goWalk('station'),
+  walkBase: () => goWalk('base'),
   launch,
   travel: startQuantum,
   jump,
@@ -140,6 +147,42 @@ const ui = createUI({
   intercept,
   reset: () => { start(S.newGame()); save(); },
 });
+
+walk = createWalk({
+  renderer, sunDir, phone: PHONE,
+  sky: () => sky,
+  sunColor: () => sun.color,
+  seed: (i) => systemSeed(G.system) + i * 5.3,
+  where: () => ({ system: G.system, index: G.station }),
+  shipType: () => S.activeShip(G).type,
+  base: () => G.base,
+  save,
+  touch: () => touch.on,
+  menuOpen: () => !$('panel').hidden,
+  openTab: (tab) => ui.openStation(tab),
+  goBase: () => goWalk('base'),
+  goStation: () => goWalk('station'),
+  leave: endWalk,
+  launch: () => { stopWalk(); launch(); },
+});
+
+function goWalk(where) {
+  ui.close();
+  mode = 'walk';
+  walk.enter(where);
+  renderPass.scene = walk.scene;
+  renderPass.camera = walk.camera;
+  bloom.strength = 0.18; // softer glow indoors
+}
+function stopWalk() {
+  if (!walk.place) return;
+  walk.exit();
+  renderPass.scene = scene;
+  renderPass.camera = camera;
+  bloom.strength = 0.55;
+  mode = 'docked';
+}
+function endWalk() { stopWalk(); ui.openStation(); }
 
 const net = createNet({
   onChange: () => ui.pilotsChanged(),
@@ -191,7 +234,7 @@ const pilotsHere = () => [...net.pilots.values()].filter((p) => p.flying && p.sy
 
 function updateRemotes(dt) {
   const here = new Set();
-  if (mode !== 'docked' && mode !== 'menu') for (const p of pilotsHere()) {
+  if (!['docked', 'menu', 'walk'].includes(mode)) for (const p of pilotsHere()) {
     here.add(p.id);
     let m = remotes.get(p.id);
     if (m && m.type !== p.type) { dropRemote(p.id); m = null; }
@@ -249,6 +292,7 @@ function arenaSpawn() {
 
 function enterArena(type) {
   if (!Object.hasOwn(SHIPS, type)) return;
+  stopWalk();
   const fresh = !arena;
   arena = S.newShip(type);
   if (fresh) { net.resetScore(); G.system = 'arena'; loadSystem('arena'); }
@@ -337,6 +381,7 @@ function disposeTree(root) {
   });
 }
 
+const systemSeed = (id) => 1 + Object.keys(SYSTEMS).indexOf(id) * 13.7;
 function loadSystem(id) {
   scene.remove(world);
   for (const st of stations) st.model.userData.dispose();
@@ -345,7 +390,7 @@ function loadSystem(id) {
   scene.add(world);
   clearCombat();
   const sys = SYSTEMS[id];
-  const seed = 1 + Object.keys(SYSTEMS).indexOf(id) * 13.7;
+  const seed = systemSeed(id);
   sky?.dispose();
   sky = makeSky(renderer, sys, seed, sunDir, PHONE ? 512 : 1024);
   scene.background = sky.background;
@@ -404,6 +449,7 @@ function dock() {
 }
 
 function launch() {
+  stopWalk();
   mode = 'flight';
   player.throttle = 0.3;
   target = (G.station + 1) % stations.length;
@@ -779,6 +825,7 @@ function step(dt) {
   if (mode === 'map' && !pilotsHere().length) return;
   clock += dt;
   updateRemotes(dt);
+  if (mode === 'walk') { walk.update(dt); return; }
   if (mode === 'flight') {
     updateFlight(dt);
     if (mode === 'flight') { updateEnemies(dt); updateBolts(dt); }
@@ -813,7 +860,7 @@ function frame(now) {
   last = now;
   step(dt);
   shareState(now);
-  updateCamera(dt);
+  if (mode !== 'walk') updateCamera(dt);
   updateHud();
   composer.render(dt);
   requestAnimationFrame(frame);
@@ -837,7 +884,7 @@ function command(what) {
 }
 
 addEventListener('keydown', (e) => {
-  if (e.target.closest?.('input')) return;
+  if (mode === 'walk' || e.target.closest?.('input')) return;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   keys.add(e.code);
   if (e.repeat) return;
@@ -857,6 +904,7 @@ $('view').addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse'
 addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse') mouse.down = false; });
 
 function start(saved) {
+  stopWalk();
   arena = null;
   G = saved || S.newGame();
   home = G.home || { system: G.system, station: G.station };
@@ -883,4 +931,4 @@ if (window.claude?.hot?.ready) window.claude.hot.ready(boot);
 else boot(window.claude?.hot?.data);
 
 // Used by the automated browser test.
-window.game = { keys, mouse, net, remotes, enterArena, quality, camera, fx, get state() { return G; }, get mode() { return mode; }, get enemies() { return enemies; }, player, spawnPirates, step, loadSystem, dock, get stations() { return stations; } };
+window.game = { walk, goWalk, keys, mouse, net, remotes, enterArena, quality, camera, fx, get state() { return G; }, get mode() { return mode; }, get enemies() { return enemies; }, player, spawnPirates, step, loadSystem, dock, get stations() { return stations; } };

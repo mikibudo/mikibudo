@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Starfarer Trader</title>
-<meta name="claude:search" content="A 3D space trading and combat game played in the browser with keyboard and mouse or phone touch controls. Play alone or live against friends in an arena. Fly several kinds of ships between planets and star systems, trade cargo, fight pirates, and buy, sell and upgrade ships.">
+<meta name="claude:search" content="A 3D space trading and combat game played in the browser with keyboard and mouse or phone touch controls. Play alone or live against friends in an arena. Fly several kinds of ships between planets and star systems, trade cargo, fight pirates, buy, sell and upgrade ships, walk around space stations, and build your own base from free pieces.">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"}}</script>
 </head>
@@ -26,7 +26,7 @@
   <div id="safe"></div>
 </div>
 <div id="touch" hidden>
-  <div id="stickzone"><div id="stick"><div id="knob"></div></div></div>
+  <div id="stickzone" class="zone"><div class="stick"><div class="knob"></div></div></div>
   <div id="actions">
     <button id="nextbtn" data-do="next">Next</button>
     <button id="gobtn" data-do="travel">Travel</button>
@@ -36,6 +36,25 @@
   <div id="boost" class="pad" role="button" aria-label="Boost">Boost</div>
   <div id="fire" class="pad" role="button" aria-label="Fire">Fire</div>
   <div id="slider" role="slider" aria-label="Speed"><i><u id="level"></u></i><span>Speed</span></div>
+</div>
+<div id="walkui" hidden>
+  <div id="walkstick" class="zone"><div class="stick"><div class="knob"></div></div></div>
+  <div id="lookzone"></div>
+  <div id="dot"></div>
+  <div id="walkline" role="status"></div>
+  <div id="walktop"><button id="buildbtn" data-walk="build">Build</button><button data-walk="menu">Menu</button></div>
+  <button id="usebtn" data-walk="use" hidden></button>
+  <button id="jumpbtn" data-walk="jump">Jump</button>
+  <div id="buildbar">
+    <div id="buildinfo"><b id="floorno">Floor 1</b> <span id="count"></span> pieces, all free</div>
+    <div id="pieces"></div>
+  </div>
+  <div id="buildbtns">
+    <button data-walk="up">Floor up</button><button data-walk="down">Floor down</button>
+    <button data-walk="turn">Turn</button><button data-walk="remove">Remove</button>
+    <button data-walk="place" class="go">Place</button>
+  </div>
+  <div id="walkhelp"></div>
 </div>
 <div id="panel" hidden></div>
 <div id="tools"><claude-people></claude-people><claude-share></claude-share></div>

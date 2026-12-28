@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SYSTEMS, SHIPS } from '../js/data.js';
 import * as S from '../js/state.js';
+import { PIECES, pieceBoxes, sameSpot, cleanBase, LEVEL } from '../js/base.js';
 import { readPilot, cleanName } from '../js/net.js';
 
 test('every link goes both ways and every ship is sold somewhere', () => {
@@ -72,4 +73,18 @@ test('data from other players is checked', () => {
   assert.equal(readPilot({ peer: 'x', presence: { ...ok, t: 'constructor' } }), null);
   assert.deepEqual(readPilot({ peer: 'x', presence: { ...ok, p: [NaN, 'a', 3] } }).pos, [0, 0, 3]);
   assert.equal(cleanName('   '), 'Pilot');
+});
+
+test('base pieces: turning, overlaps and saves', () => {
+  const [w] = pieceBoxes(['wall', 2, 1, 0, 1]);
+  assert.deepEqual([w[0], w[3], w[2], w[5]], [1.9, 2.1, -2, 2]);
+  assert.equal(w[1], LEVEL);
+  assert.ok(sameSpot(['wall', 2, 0, 0, 1], ['door', 2, 0, 0, 1]));
+  assert.ok(!sameSpot(['wall', 2, 0, 0, 1], ['wall', 2, 1, 0, 1]));
+  const good = ['floor', 4, 0, 8, 0];
+  assert.deepEqual(cleanBase([good, ['toString', 0, 0, 0, 0], ['wall', 999, 0, 0, 0], ['wall', 0, 0, 0, 9], null]), [good]);
+  assert.deepEqual(cleanBase('x'), []);
+  for (const id of Object.keys(PIECES)) assert.ok(pieceBoxes([id, 0, 0, 0, 3]).length);
+  const old = S.newGame(); delete old.base;
+  assert.deepEqual(S.loadGame(old).base, []);
 });

@@ -1,5 +1,6 @@
 // Game rules with no rendering, so they can be tested in Node.
 import { COMMODITIES, SHIPS, UPGRADES, MAX_UPGRADE, SYSTEMS } from './data.js';
+import { cleanBase } from './base.js';
 
 export const RESALE = 0.65;
 
@@ -10,7 +11,7 @@ export function newShip(type) {
 export function newGame() {
   return {
     credits: 3000, system: 'solace', station: 0, fleet: [newShip('sparrow')], active: 0,
-    cargo: {}, paid: {}, kills: 0, day: 0,
+    cargo: {}, paid: {}, kills: 0, day: 0, base: [],
   };
 }
 
@@ -120,6 +121,7 @@ export function loadGame(raw) {
   try {
     const g = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (g && SYSTEMS[g.system]?.planets[g.station] && g.fleet?.[g.active] && g.fleet.every((s) => SHIPS[s.type])) {
+      g.base = cleanBase(g.base);
       return g;
     }
   } catch { /* corrupt save: start over */ }

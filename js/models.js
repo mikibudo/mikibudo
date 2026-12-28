@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const HALF = Math.PI / 2;
 
 // Hull plating: panel lines, rivets and wear, drawn once and shared by all models.
-function plating(seed, lit) {
+function plating(seed, lit, calm = false) {
   let s = seed;
   const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
   const N = 512;
@@ -14,19 +14,19 @@ function plating(seed, lit) {
   const [bc, bump] = make('#999');
   const [ec, glow] = make('#000');
   const split = (x, y, w, h, depth) => {
-    if (depth && (w > 48 || h > 48)) {
+    if (depth && (calm ? w > 200 || h > 200 : w > 48 || h > 48)) {
       const k = Math.round((0.3 + rnd() * 0.4) * 8) / 8;
       if (w > h) { split(x, y, w * k, h, depth - 1); split(x + w * k, y, w * (1 - k), h, depth - 1); }
       else { split(x, y, w, h * k, depth - 1); split(x, y + h * k, w, h * (1 - k), depth - 1); }
       return;
     }
-    const v = Math.round(178 + rnd() * 62);
+    const v = Math.round(calm ? 212 + rnd() * 16 : 178 + rnd() * 62);
     col.fillStyle = `rgb(${v},${v},${v})`; col.fillRect(x, y, w, h);
-    const b = Math.round(130 + rnd() * 50);
+    const b = calm ? 150 : Math.round(130 + rnd() * 50);
     bump.fillStyle = `rgb(${b},${b},${b})`; bump.fillRect(x, y, w, h);
-    col.strokeStyle = 'rgba(30,32,38,.75)'; col.lineWidth = 1.5; col.strokeRect(x, y, w, h);
+    col.strokeStyle = calm ? 'rgba(40,46,56,.4)' : 'rgba(30,32,38,.75)'; col.lineWidth = 1.5; col.strokeRect(x, y, w, h);
     bump.strokeStyle = '#222'; bump.lineWidth = 2.5; bump.strokeRect(x, y, w, h);
-    if (rnd() < 0.22 && w > 24 && h > 14) {
+    if (!calm && rnd() < 0.22 && w > 24 && h > 14) {
       col.fillStyle = 'rgba(35,38,46,.8)'; bump.fillStyle = '#444';
       for (let i = 0; i < 4; i++) { col.fillRect(x + 5, y + 4 + i * 5, w - 10, 2); bump.fillRect(x + 5, y + 4 + i * 5, w - 10, 2); }
     }
@@ -36,15 +36,16 @@ function plating(seed, lit) {
     }
   };
   split(0, 0, N, N, 9);
-  for (let i = 0; i < 260; i++) { col.fillStyle = `rgba(25,22,20,${rnd() * 0.12})`; col.fillRect(rnd() * N, rnd() * N, 1 + rnd() * 3, 10 + rnd() * 60); }
+  if (!calm) for (let i = 0; i < 260; i++) { col.fillStyle = `rgba(25,22,20,${rnd() * 0.12})`; col.fillRect(rnd() * N, rnd() * N, 1 + rnd() * 3, 10 + rnd() * 60); }
   const tex = (c, srgb) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
   return { map: tex(cc, true), bumpMap: tex(bc), glow: tex(ec, true) };
 }
-const shipPlates = plating(77, false);
-const stationPlates = plating(4242, true);
+export const shipPlates = plating(77, false);
+export const stationPlates = plating(4242, true);
+export const roomPlates = plating(909, false, true); // large, clean panels for interiors
 
-const hdr = (hex, k) => new THREE.Color(hex).multiplyScalar(k);
-const paint = (color, plates = shipPlates, extra = {}) => new THREE.MeshStandardMaterial({
+export const hdr = (hex, k) => new THREE.Color(hex).multiplyScalar(k);
+export const paint = (color, plates = shipPlates, extra = {}) => new THREE.MeshStandardMaterial({
   color, map: plates.map, bumpMap: plates.bumpMap, bumpScale: 1.2, metalness: 0.55, roughness: 0.42, ...extra,
 });
 
@@ -69,7 +70,7 @@ function plateUV(geo, scale) {
 }
 
 // Collects shapes per material and merges them, so a detailed model is only a few draws.
-class Builder {
+export class Builder {
   constructor(mats, uvScale) { this.mats = mats; this.uvScale = uvScale; this.bins = {}; this.group = new THREE.Group(); this.plumes = []; }
   add(mat, geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
     geo.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
@@ -96,7 +97,7 @@ class Builder {
   done() {
     for (const [mat, list] of Object.entries(this.bins)) {
       const mesh = new THREE.Mesh(mergeGeometries(list), this.mats[mat]);
-      mesh.castShadow = mesh.receiveShadow = !['glow', 'red', 'green', 'lamp'].includes(mat);
+      mesh.castShadow = mesh.receiveShadow = !['glow', 'red', 'green', 'lamp', 'glass', 'screen'].includes(mat);
       this.group.add(mesh);
     }
     this.group.userData.plumes = this.plumes;
@@ -124,7 +125,7 @@ plumeGeo.userData.shared = true;
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 
 // Smooth body through cross-sections: [z, halfWidth, halfHeight, y, squareness 2 (round) .. 8 (boxy)]
-function loft(sections, sides = 32) {
+export function loft(sections, sides = 32) {
   const pos = [], idx = [];
   for (const [z, w, h, y = 0, sq = 2.5] of sections) {
     for (let i = 0; i < sides; i++) {
@@ -152,7 +153,7 @@ function loft(sections, sides = 32) {
 }
 
 // Flat bevelled plate from an outline of [x, z] points.
-function plate(points, thick) {
+export function plate(points, thick) {
   const shape = new THREE.Shape(points.map(([x, z]) => new THREE.Vector2(x, z)));
   const g = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: true, bevelSize: 0.1, bevelThickness: thick * 0.4, bevelSegments: 2, steps: 1 });
   return g.translate(0, 0, -thick / 2).rotateX(HALF);

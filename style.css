@@ -56,9 +56,9 @@ html, body { overscroll-behavior: none; -webkit-user-select: none; -webkit-touch
 #panel { touch-action: pan-y; overscroll-behavior: contain; max-height: 92dvh; }
 #touch { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
 #touch > * { pointer-events: auto; }
-#stickzone { position: absolute; left: 0; top: 24%; bottom: 0; width: 48%; }
-#stick { position: absolute; left: 100px; top: calc(100% - 96px); width: 128px; height: 128px; margin: -64px 0 0 -64px; border-radius: 50%; border: 2px solid #8fd8ff66; background: #0a162855; pointer-events: none; }
-#knob { position: absolute; left: 36px; top: 36px; width: 56px; height: 56px; border-radius: 50%; background: #8fd8ff88; border: 2px solid #d6f1ff; }
+.zone { position: absolute; left: 0; top: 24%; bottom: 0; width: 48%; }
+.stick { position: absolute; left: 100px; top: calc(100% - 96px); width: 128px; height: 128px; margin: -64px 0 0 -64px; border-radius: 50%; border: 2px solid #8fd8ff66; background: #0a162855; pointer-events: none; }
+.knob { position: absolute; left: 36px; top: 36px; width: 56px; height: 56px; border-radius: 50%; background: #8fd8ff88; border: 2px solid #d6f1ff; }
 .pad { position: absolute; display: grid; place-items: center; border-radius: 50%; font-weight: 600; border: 2px solid; }
 #fire { right: 78px; bottom: 26px; width: 96px; height: 96px; font-size: 18px; color: #ffe1dc; background: #c8382a80; border-color: #ff8a7a; }
 #boost { right: 184px; bottom: 20px; width: 68px; height: 68px; font-size: 13px; color: #e2f4ff; background: #2a6fc880; border-color: #7ec4ff; }
@@ -88,7 +88,6 @@ html, body { overscroll-behavior: none; -webkit-user-select: none; -webkit-touch
   #boost { right: 92px; bottom: 134px; }
   #slider { height: 200px; }
   #dockbtn { bottom: auto; top: 118px; }
-  #stick { left: 88px; }
 }
 @media (max-width: 620px) {
   .market, .market tbody { display: block; }
@@ -105,4 +104,41 @@ html, body { overscroll-behavior: none; -webkit-user-select: none; -webkit-touch
 .touch svg { max-height: 40dvh; }
 @media (orientation: landscape) and (max-height: 500px) {
   .touch svg { float: right; width: 190px; max-height: 190px; margin: 0 0 8px 12px; }
+}
+
+/* On foot */
+.visit { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
+.visit button { flex: 1; background: #234a6e; padding: 8px 10px; }
+#walkui { position: fixed; inset: 0; z-index: 1; pointer-events: none; text-shadow: 0 0 4px #000; }
+#walkui button { pointer-events: auto; min-height: 36px; background: #14233fdd; }
+#walkui button.go { background: #1f7a4ddd; margin: 2px; }
+#walkui button.on { background: #3a5fa8; border-color: #9fc4ff; }
+#walkui .zone, #lookzone { display: none; touch-action: none; }
+#dot { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #ffffffcc; }
+#walkline { position: absolute; left: 12%; right: 12%; top: 16%; text-align: center; font-size: 17px; color: #ffe9b8; }
+#walktop { position: absolute; right: 12px; top: 10px; }
+#walkui #usebtn { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); font-size: 16px; padding: 8px 18px; background: #1f7a4ddd; border-color: #38b878; max-width: 90vw; }
+#jumpbtn, #buildbtns { display: none; }
+#buildbar { display: none; position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); width: min(900px, 96vw); }
+.building #buildbar { display: block; }
+#buildinfo { text-align: center; margin-bottom: 4px; }
+#pieces { display: flex; gap: 4px; overflow-x: auto; pointer-events: auto; padding-bottom: 4px; scrollbar-width: thin; }
+#pieces button { flex: none; margin: 0; }
+#walkhelp { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font-size: 12px; opacity: .8; }
+#walkui:not([hidden]) ~ #tools { display: none; }
+.touch #walkui .zone, .touch #lookzone { display: block; pointer-events: auto; }
+.touch #lookzone { position: absolute; left: 48%; right: 0; top: 0; bottom: 0; }
+.touch #walktop, .touch #buildbtns, .touch #jumpbtn, .touch #usebtn, .touch #buildbar { z-index: 1; }
+.touch #walkui button { min-height: 44px; }
+.touch #jumpbtn { display: block; position: absolute; right: 16px; bottom: 24px; width: 78px; height: 78px; border-radius: 50%; }
+.touch .building #jumpbtn { display: none; }
+.touch #buildbar { bottom: auto; top: 6px; left: 8px; right: 156px; width: auto; transform: none; }
+.touch #pieces { touch-action: pan-x; }
+.touch .building #walkline { top: 34%; }
+.touch .building #buildbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; position: absolute; right: 10px; bottom: 14px; width: 190px; }
+.touch #buildbtns .go { grid-column: span 2; min-height: 56px !important; font-size: 17px; }
+.touch #buildbtns button { margin: 0 !important; }
+@media (orientation: portrait) {
+  .stick { left: 88px; }
+  .touch #buildbar { top: 62px; right: 8px; }
 }

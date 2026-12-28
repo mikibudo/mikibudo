@@ -6,6 +6,8 @@ A small original space game for the browser: fly, trade, fight pirates, and buil
 - 6 ship types, which you can buy, switch, upgrade and sell
 - Quantum travel within a system, jumps between systems
 - Live multiplayer when published as a Claude artifact (`room` capability): fight other pilots in open space or in the Arena
+- Walk around every station: market, shipyard, workshop, lounge and hangar
+- Build your own base on the moon Haven from 19 free pieces, up to 5 floors
 - Progress is saved in your browser
 
 ## Run
