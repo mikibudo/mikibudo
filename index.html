@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Starfarer Trader</title>
-<meta name="claude:search" content="A 3D space trading and combat game played in the browser with keyboard and mouse. Fly several kinds of ships between planets and star systems, trade cargo, fight pirates, and buy, sell and upgrade ships.">
+<meta name="claude:search" content="A 3D space trading and combat game played in the browser with keyboard and mouse. Play alone or live against friends in an arena. Fly several kinds of ships between planets and star systems, trade cargo, fight pirates, and buy, sell and upgrade ships.">
 <link rel="stylesheet" href="style.css">
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"}}</script>
 </head>
 <body>
 <canvas id="view"></canvas>
@@ -23,8 +23,10 @@
   </div>
   <div id="keys">W/S speed · A/D roll · Space fire · T target · J travel · F dock · N map</div>
   <div id="prompt"></div>
+  <div id="safe"></div>
 </div>
 <div id="panel" hidden></div>
+<div id="tools"><claude-people></claude-people><claude-share></claude-share></div>
 <div id="msg" role="status"></div>
 <script type="module" src="js/main.js"></script>
 </body>

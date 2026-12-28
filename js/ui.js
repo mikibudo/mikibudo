@@ -53,7 +53,7 @@ export function createUI(app) {
     if (!forSale.length) return '<p>This outpost has no shipyard. You can still switch or sell ships under My ships.</p>';
     return forSale.map((type) => {
       const s = SHIPS[type];
-      return `<div class="card"><div><b>${s.name}</b> <em>${s.role}</em><br><small>${statLine(s)}</small></div>
+      return `<div class="card"><img src="${app.shipImage(type)}" alt=""><div><b>${s.name}</b> <em>${s.role}</em><br><small>${statLine(s)}</small></div>
         <div>${button('buyShip', type, `Buy ${cr(s.price)}`, g.credits < s.price)}</div></div>`;
     }).join('');
   }
@@ -63,7 +63,7 @@ export function createUI(app) {
       const s = S.stats(ship);
       const flying = i === g.active;
       const tooSmall = S.cargoUsed(g) > s.cargo;
-      return `<div class="card"><div><b>${s.name}</b> <em>${flying ? 'You are flying this ship' : s.role}</em><br><small>${statLine(s)}</small>
+      return `<div class="card"><img src="${app.shipImage(ship.type)}" alt=""><div><b>${s.name}</b> <em>${flying ? 'You are flying this ship' : s.role}</em><br><small>${statLine(s)}</small>
         ${!flying && tooSmall ? '<br><small class="down">Sell some cargo before switching to this ship.</small>' : ''}</div>
         <div>${flying ? '' : button('switch', i, 'Fly this', tooSmall) + button('sellShip', i, `Sell ${cr(S.shipValue(ship))}`)}</div></div>`;
     }).join('');
@@ -86,16 +86,72 @@ export function createUI(app) {
     <li><b>Space</b> or <b>left click</b>: fire.</li>
     <li><b>T</b>: choose a station. <b>J</b>: quantum travel to it. <b>F</b>: dock when close.</li>
     <li><b>N</b>: star map, to travel or jump to another system.</li>
-    <li><b>Making money:</b> buy goods where they are cheap and sell them in another place. Pirates pay a bounty.</li></ul>
+    <li><b>Making money:</b> buy goods where they are cheap and sell them in another place. Pirates pay a bounty.</li>
+    <li><b>Other players:</b> open Multiplayer to fight in the Arena, or press N in flight to find pilots in your system.</li></ul>
     ${button('reset', 'ask', 'Start a new game', false, 'quiet')}`;
 
-  const TABS = { market: ['Market', market], shipyard: ['Shipyard', shipyard], fleet: ['My ships', fleet], upgrades: ['Upgrades', upgrades], help: ['How to play', help] };
+  const TABS = { market: ['Market', market], multiplayer: ['Multiplayer', () => multiplayer()], shipyard: ['Shipyard', shipyard], fleet: ['My ships', fleet], upgrades: ['Upgrades', upgrades], help: ['How to play', help] };
+
+  const status = () => ({ online: 'Online', connecting: 'Connecting…', offline: 'Offline. Multiplayer works when you open the shared game while signed in to Claude.' })[app.net().status];
+
+  // Names come from other players, so they are only ever set as text.
+  function fillPilots() {
+    const list = $('pilots');
+    if (!list) return;
+    $('netstatus').textContent = status();
+    const rows = [...app.net().pilots.values()].sort((a, b) => b.kills - a.kills);
+    list.replaceChildren(...(rows.length ? rows : [null]).map((p) => {
+      const div = document.createElement('div');
+      div.className = 'card';
+      const text = document.createElement('div');
+      text.textContent = p
+        ? `${p.name} · ${SHIPS[p.type].name} · ${p.flying ? SYSTEMS[p.system].name : 'docked'} · destroyed ${p.kills}`
+        : 'No other pilots are online right now.';
+      div.append(text);
+      if (p && list.dataset.intercept && p.flying && p.system === app.game().system) {
+        const b = document.createElement('button');
+        b.dataset.act = 'intercept'; b.dataset.arg = p.id; b.textContent = 'Fly to';
+        div.append(b);
+      }
+      return div;
+    }));
+  }
+
+  const arenaShips = () => Object.entries(SHIPS).map(([type, s]) =>
+    `<div class="card"><img src="${app.shipImage(type)}" alt=""><div><b>${s.name}</b> <em>${s.role}</em><br><small>${statLine(s)}</small></div>
+     <div>${button('arena', type, 'Fight', false, 'go')}</div></div>`).join('');
+
+  const pilotBox = (intercept) => `<h2>Pilots online</h2><small id="netstatus"></small><div id="pilots" ${intercept ? 'data-intercept="1"' : ''}></div>`;
+
+  const multiplayer = () => `<label class="name">Your name <input id="callsign" maxlength="16" autocomplete="off"></label>
+    ${pilotBox(false)}
+    <h2>Arena: pick any ship for free</h2>
+    <p><small>Everyone starts equal and loses nothing. You can also meet other pilots in the normal systems: there, being destroyed costs you your cargo, and stations are safe zones.</small></p>
+    ${arenaShips()}`;
+
+  function openArena() {
+    panel.hidden = false;
+    panel.className = '';
+    panel.innerHTML = `<header><h1>Arena</h1><div>${button('close', '', 'Back to fight (N)', false, 'go')}${button('leave', '', 'Leave arena', false, 'quiet')}</div></header>
+      <p>You destroyed <b>${app.net().own.k}</b> and lost <b>${app.net().own.d.n}</b>.</p>${pilotBox(false)}<h2>Change ship</h2>${arenaShips()}`;
+    actions = { close: () => { close(); app.closeMap(); }, leave: () => { close(); app.leaveArena(); }, arena: (t) => { close(); app.enterArena(t); } };
+    fillPilots();
+  }
+
+  function arenaDeath(by, again) {
+    panel.hidden = false;
+    panel.className = '';
+    panel.innerHTML = `<header><h1>Ship destroyed</h1></header><p id="deadby"></p>${button('again', '', 'Fight again', false, 'go')}${button('leave', '', 'Leave arena', false, 'quiet')}`;
+    $('deadby').textContent = by ? `${by} destroyed you.` : 'Your ship was lost.';
+    actions = { again: () => { close(); again(); }, leave: () => { close(); app.leaveArena(); } };
+  }
 
   function openStation() {
     const g = app.game();
     const st = S.stationAt(g.system, g.station);
     const planet = SYSTEMS[g.system].planets[g.station].name;
     panel.hidden = false;
+    panel.className = 'side';
     const scroll = panel.scrollTop;
     panel.innerHTML = `<header><div><h1>${st.name}</h1><small>${planet} · ${SYSTEMS[g.system].name} system</small></div>
       <div class="wallet"><b>${cr(g.credits)}</b><small>Cargo ${S.cargoUsed(g)}/${S.stats(S.activeShip(g)).cargo} · ${g.kills} pirates destroyed</small></div></header>
@@ -103,23 +159,26 @@ export function createUI(app) {
       ${button('launch', '', 'Launch ▶', false, 'go')}</nav>
       <section>${TABS[tab][1](g)}</section>`;
     panel.scrollTop = scroll;
+    fillPilots();
+    const input = $('callsign');
+    if (input) { input.value = app.name(); input.addEventListener('change', () => { app.setName(input.value); input.value = app.name(); }); }
     const done = (ok) => { if (ok) app.changed(); openStation(); };
     const trade = (fn) => (arg) => { const [id, n] = arg.split(':'); done(fn(app.game(), id, Number(n))); };
     actions = {
       tab: (k) => { tab = k; openStation(); },
+      arena: (t) => { close(); app.enterArena(t); },
       launch: () => { close(); app.launch(); },
       buy: trade(S.buyCargo),
       sell: trade(S.sellCargo),
-      buyShip: (t) => { const ok = S.buyShip(app.game(), t); if (ok) { tab = 'fleet'; message(`You bought a ${SHIPS[t].name}. Choose "Fly this" to use it.`); } done(ok); },
+      buyShip: (t) => { const ok = S.buyShip(app.game(), t); if (ok) { tab = 'fleet'; message(`${SHIPS[t].name} bought. Choose "Fly this" to use it.`); } done(ok); },
       switch: (i) => done(S.switchShip(app.game(), Number(i))),
       sellShip: (i) => done(S.sellShip(app.game(), Number(i))),
       upgrade: (k) => done(S.buyUpgrade(app.game(), k)),
       reset: (step) => {
         const btn = panel.querySelector('[data-act="reset"]');
         if (step === 'ask') { btn.dataset.arg = 'yes'; btn.textContent = 'Click again to erase your save'; return; }
-        try { localStorage.removeItem('starfarer-save-v1'); } catch { /* storage unavailable */ }
-        Object.assign(app.game(), S.newGame(), { home: { system: 'solace', station: 0 } });
-        location.reload();
+        tab = 'market';
+        app.reset();
       },
     };
   }
@@ -133,30 +192,36 @@ export function createUI(app) {
         if (id < to) lines.push(`<line x1="${s.map[0]}" y1="${s.map[1]}" x2="${SYSTEMS[to].map[0]}" y2="${SYSTEMS[to].map[1]}"/>`);
       }
     }
-    const dots = Object.entries(SYSTEMS).map(([id, s]) =>
+    const dots = Object.entries(SYSTEMS).filter(([, s]) => !s.arena).map(([id, s]) =>
       `<circle cx="${s.map[0]}" cy="${s.map[1]}" r="${id === g.system ? 4.5 : 3}" fill="#${s.star.toString(16).padStart(6, '0')}"/>
        <text x="${s.map[0]}" y="${s.map[1] + 10}">${s.name}${id === g.system ? ' (here)' : ''}</text>`).join('');
     panel.hidden = false;
+    panel.className = '';
     panel.innerHTML = `<header><h1>Star map</h1>${button('close', '', 'Close (N)', false, 'quiet')}</header>
       <svg viewBox="0 0 100 100">${lines.join('')}${dots}</svg>
       <h2>Jump to another system</h2>
       ${here.links.map((id) => button('jump', id, `${SYSTEMS[id].name} · danger ${'★'.repeat(SYSTEMS[id].danger)}`)).join('')}
       <h2>Quantum travel in ${here.name}</h2>
-      ${local.map((s, i) => button('travel', i, `${s.name} (${s.planet}) · ${s.dist} m`)).join('')}`;
+      ${local.map((s, i) => button('travel', i, `${s.name} (${s.planet}) · ${s.dist} m`)).join('')}
+      ${pilotBox(true)}`;
+    fillPilots();
     actions = {
       close: () => { close(); app.closeMap(); },
       jump: (id) => { close(); app.jump(id); },
+      intercept: (id) => { close(); app.intercept(id); },
       travel: (i) => { close(); app.travel(Number(i)); },
     };
   }
 
-  function dead(fee, station, onContinue) {
+  function dead(fee, station, by, onContinue) {
     panel.hidden = false;
+    panel.className = '';
     panel.innerHTML = `<header><h1>Ship destroyed</h1></header>
       <p>Your escape pod reached ${station}. Insurance cost ${cr(fee)} and your cargo is lost. You keep your ships.</p>
-      ${button('continue', '', 'Continue', false, 'go')}`;
+      <p id="deadby"></p>${button('continue', '', 'Continue', false, 'go')}`;
+    if (by) $('deadby').textContent = `${by} destroyed you.`;
     actions = { continue: onContinue };
   }
 
-  return { openStation, openMap, dead, message, close };
+  return { pilotsChanged: fillPilots, openArena, arenaDeath, openStation, openMap, dead, message, close };
 }

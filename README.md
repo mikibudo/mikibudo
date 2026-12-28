@@ -5,6 +5,7 @@ A small original space game for the browser: fly, trade, fight pirates, and buil
 - 4 star systems, 10 planets and stations
 - 6 ship types, which you can buy, switch, upgrade and sell
 - Quantum travel within a system, jumps between systems
+- Live multiplayer when published as a Claude artifact (`room` capability): fight other pilots in open space or in the Arena
 - Progress is saved in your browser
 
 ## Run

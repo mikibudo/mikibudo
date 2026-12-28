@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SYSTEMS, SHIPS } from '../js/data.js';
 import * as S from '../js/state.js';
+import { readPilot, cleanName } from '../js/net.js';
 
 test('every link goes both ways and every ship is sold somewhere', () => {
   for (const [id, sys] of Object.entries(SYSTEMS)) {
@@ -60,4 +61,15 @@ test('bad saves are rejected', () => {
   assert.equal(S.loadGame('nope'), null);
   assert.equal(S.loadGame({ system: 'x' }), null);
   assert.ok(S.loadGame(JSON.stringify(S.newGame())));
+});
+
+test('data from other players is checked', () => {
+  const ok = { t: 'kestrel', s: 'arena', p: [1, 2, 3], q: [0, 0, 0, 1], m: 1, n: '<b>Bo</b>', v: 1e9 };
+  const p = readPilot({ peer: 'x', presence: ok });
+  assert.equal(p.name, 'bBob');
+  assert.equal(p.speed, 500);
+  assert.equal(readPilot({ peer: 'x', presence: {} }), null);
+  assert.equal(readPilot({ peer: 'x', presence: { ...ok, t: 'constructor' } }), null);
+  assert.deepEqual(readPilot({ peer: 'x', presence: { ...ok, p: [NaN, 'a', 3] } }).pos, [0, 0, 3]);
+  assert.equal(cleanName('   '), 'Pilot');
 });
