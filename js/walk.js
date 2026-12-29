@@ -79,6 +79,20 @@ function person(color, seed) {
   return g;
 }
 
+function nameTag(text) {
+  const c = document.createElement('canvas');
+  c.width = 384; c.height = 72;
+  const x = c.getContext('2d');
+  x.font = '600 40px system-ui, sans-serif';
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.lineWidth = 8; x.strokeStyle = 'rgba(0,0,0,.7)'; x.fillStyle = '#ffd59a';
+  x.strokeText(text, 192, 36, 370); x.fillText(text, 192, 36, 370);
+  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+  tag.scale.set(1.6, 0.3, 1);
+  tag.position.y = 2.1;
+  return tag;
+}
+
 export function createWalk(app) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 6000);
@@ -88,6 +102,8 @@ export function createWalk(app) {
   const stick = { x: 0, y: 0 };
   let place = null; // 'station' | 'base'
   let solids = [], uses = [], people = [], ticks = [], cleanup = [], lights = [];
+  let host = null; // whose base this is, when visiting
+  const pieces = () => (host ? host.pieces : app.base());
   let near = null, locked = false, noLock = false, line = '', lineUntil = 0, time = 0;
   let build = null;
 
@@ -96,7 +112,8 @@ export function createWalk(app) {
   const blocked = (x, y, z) => solids.some((b) => touching(b, x, y, z));
   function tryMove(dx, dz) {
     const x = me.pos.x + dx, z = me.pos.z + dz;
-    const hits = solids.filter((b) => touching(b, x, me.pos.y + 0.001, z));
+    // Ignore anything built on top of you, so you can always walk out.
+    const hits = solids.filter((b) => touching(b, x, me.pos.y + 0.001, z) && !touching(b, me.pos.x, me.pos.y + 0.001, me.pos.z));
     if (hits.length) {
       const top = Math.max(...hits.map((b) => b[4]));
       if (!me.ground || top - me.pos.y > STEP || blocked(x, top + 0.001, z)) return;
@@ -117,8 +134,45 @@ export function createWalk(app) {
     me.pos.y = y;
   }
 
+  // ---------- other players on foot ----------
+  const avatars = new Map();
+  function dropAvatar(id) {
+    const a = avatars.get(id);
+    a.tag.material.map.dispose(); a.tag.material.dispose();
+    a.body.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+    scene.remove(a.body);
+    avatars.delete(id);
+  }
+  function updateAvatars(dt) {
+    const here = app.walkers().slice(0, 24);
+    for (const p of here) {
+      let a = avatars.get(p.id);
+      if (a && a.name !== p.name) { dropAvatar(p.id); a = null; }
+      const goal = new V(...p.walk.pos);
+      if (!a) {
+        const seed = [...p.id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7);
+        const body = person(new THREE.Color().setHSL((seed % 36) / 36, 0.6, 0.5), seed);
+        const tag = nameTag(p.name);
+        body.add(tag);
+        body.position.copy(goal);
+        scene.add(body);
+        a = { body, tag, name: p.name, pace: 0 };
+        avatars.set(p.id, a);
+      }
+      const before = a.body.position.clone();
+      if (before.distanceTo(goal) > 6) a.body.position.copy(goal); else a.body.position.lerp(goal, 1 - Math.exp(-dt * 10));
+      const moved = Math.hypot(a.body.position.x - before.x, a.body.position.z - before.z) / Math.max(dt, 0.001);
+      a.pace += (Math.min(1, moved / 3) - a.pace) * Math.min(1, dt * 8);
+      const turn = Math.atan2(Math.sin(p.walk.yaw - a.body.rotation.y), Math.cos(p.walk.yaw - a.body.rotation.y));
+      a.body.rotation.y += turn * Math.min(1, dt * 10);
+      a.body.userData.swing(time * 1.3, a.pace);
+    }
+    for (const id of [...avatars.keys()]) if (!here.some((p) => p.id === id)) dropAvatar(id);
+  }
+
   // ---------- shared scene helpers ----------
   function clear() {
+    for (const id of [...avatars.keys()]) dropAvatar(id);
     scene.traverse((o) => {
       if (o.isInstancedMesh) { o.dispose(); if (o.userData.shared) return; }
       if (!o.isMesh || o.geometry.userData.shared) return;
@@ -361,7 +415,7 @@ export function createWalk(app) {
   let placed = [];
   const pose = (p, m = new THREE.Matrix4()) => m.makeRotationY((p[4] * Math.PI) / 2).setPosition(p[1], p[2] * LEVEL + (PIECES[p[0]].floor ? 0 : lift(p)), p[3]);
   // Things stand on the slab if there is one below, otherwise on the ground.
-  const lift = (p) => (p[2] > 0 || app.base().some((q) => (q[0] === 'floor' || q[0] === 'pad') && q[2] === p[2] && Math.abs(q[1] - p[1]) <= (q[0] === 'pad' ? 4 : 2) && Math.abs(q[3] - p[3]) <= (q[0] === 'pad' ? 4 : 2)) ? SLAB : 0);
+  const lift = (p) => (p[2] > 0 || pieces().some((q) => (q[0] === 'floor' || q[0] === 'pad') && q[2] === p[2] && Math.abs(q[1] - p[1]) <= (q[0] === 'pad' ? 4 : 2) && Math.abs(q[3] - p[3]) <= (q[0] === 'pad' ? 4 : 2)) ? SLAB : 0);
 
   let fixed = [];
   function rebuild() {
@@ -369,7 +423,7 @@ export function createWalk(app) {
     placed = [];
     const groups = {};
     solids = [...fixed];
-    for (const p of app.base()) {
+    for (const p of pieces()) {
       (groups[p[0]] ??= []).push(p);
       solids.push(...pieceBoxes(p, PIECES[p[0]].floor ? 0 : lift(p)));
     }
@@ -384,7 +438,7 @@ export function createWalk(app) {
       placed.push(inst);
     }
     sun.shadow.needsUpdate = true;
-    if (build) $('count').textContent = `${app.base().length}/${MAX_PIECES}`;
+    if (build) $('count').textContent = `${pieces().length}/${MAX_PIECES}`;
   }
 
   function openBase() {
@@ -437,7 +491,8 @@ export function createWalk(app) {
       Object.assign(boarding, { at: new V(0, 1.2, 26), label: 'Fly back to the station and launch', act: () => app.launch() }),
     ];
     me.pos.set(0, 0, 15); me.yaw = 0; me.pitch = 0;
-    if (!app.base().length) speak(app.touch() ? 'This land is yours. Tap Build to start. Everything is free!' : 'This land is yours. Press B to start building. Everything is free!', 9);
+    if (host) speak(`Welcome to ${host.name}'s base!`, 7);
+    else if (!pieces().length) speak(app.touch() ? 'This land is yours. Tap Build to start. Everything is free!' : 'This land is yours. Press B to start building. Everything is free!', 9);
   }
 
   // Building: aim at the ground plane of the chosen floor, snap to the grid.
@@ -446,7 +501,7 @@ export function createWalk(app) {
   const marked = new THREE.Box3Helper(new THREE.Box3(), 0xff5040);
   const ids = Object.keys(PIECES);
   function setBuild(on) {
-    if (place !== 'base') return;
+    if (place !== 'base' || (on && host)) return;
     line = '';
     build = on ? { type: build?.type || 'floor', turn: 0, level: 0, spot: null, aimed: null } : null;
     if (on) { scene.add(ghost, marked); drawGhost(); } else scene.remove(ghost, marked);
@@ -479,14 +534,14 @@ export function createWalk(app) {
     } else { x = Math.round(hit.x / def.snap) * def.snap; z = Math.round(hit.z / def.snap) * def.snap; }
     const p = [build.type, x, build.level, z, r];
     build.spot = p;
-    build.ok = Math.hypot(x, z) < PLOT - 2 && !(Math.hypot(x, z - 26) < 9.5) && !app.base().some((q) => sameSpot(p, q)) && app.base().length < MAX_PIECES;
+    build.ok = Math.hypot(x, z) < PLOT - 2 && !(Math.hypot(x, z - 26) < 9.5) && !pieces().some((q) => sameSpot(p, q)) && pieces().length < MAX_PIECES;
     pose(p).decompose(ghost.position, ghost.quaternion, ghost.scale);
-    ghost.visible = !app.base().some((q) => sameSpot(p, q));
+    ghost.visible = !pieces().some((q) => sameSpot(p, q));
     ghostMat.color.set(build.ok ? 0x5fe0a0 : 0xff5040);
     // What the crosshair points at, for removing.
     let best = 12, found = null;
     const b3 = new THREE.Box3(), at = new V();
-    app.base().forEach((q) => {
+    pieces().forEach((q) => {
       for (const s of pieceBoxes(q, PIECES[q[0]].floor ? 0 : lift(q))) {
         b3.min.set(s[0], s[1], s[2]); b3.max.set(s[3], s[4], s[5]);
         if (ray.intersectBox(b3, at)) { const d = at.distanceTo(ray.origin); if (d < best) { best = d; found = q; } }
@@ -502,17 +557,17 @@ export function createWalk(app) {
   function putPiece() {
     if (!build?.spot) return;
     aim();
-    if (!build.ok) { speak(app.base().length >= MAX_PIECES ? `Your base is full (${MAX_PIECES} pieces).` : 'That spot is taken or outside your land.', 2); return; }
+    if (!build.ok) { speak(pieces().length >= MAX_PIECES ? `Your base is full (${MAX_PIECES} pieces).` : 'That spot is taken or outside your land.', 2); return; }
     // Do not wall yourself in.
     const at = me.pos;
     if (pieceBoxes(build.spot, PIECES[build.type].floor ? 0 : lift(build.spot)).some((s) => touching(s, at.x, at.y + 0.3, at.z))) { speak('You are standing there. Step back first.', 2); return; }
-    app.base().push([...build.spot]);
+    pieces().push([...build.spot]);
     rebuild();
     app.save();
   }
   function takePiece() {
     if (!build?.aimed) return;
-    app.base().splice(app.base().indexOf(build.aimed), 1);
+    pieces().splice(pieces().indexOf(build.aimed), 1);
     rebuild();
     app.save();
   }
@@ -592,7 +647,7 @@ export function createWalk(app) {
   function showUi() {
     $('walkui').hidden = !place;
     $('walkui').classList.toggle('building', Boolean(build));
-    $('buildbtn').hidden = place !== 'base';
+    $('buildbtn').hidden = place !== 'base' || Boolean(host);
     $('buildbtn').textContent = build ? 'Done' : 'Build';
     if (build) { pick(build.type); level(0); }
   }
@@ -607,7 +662,7 @@ export function createWalk(app) {
     $('walkline').textContent = time < lineUntil ? line : '';
     $('walkhelp').textContent = t ? '' : build
       ? 'Click: place · X or right click: remove · Wheel: change piece · R: turn · T/G: floor up/down · B: done'
-      : `${locked || noLock ? '' : 'Click to look around · '}WASD: walk · Shift: run · Space: jump · E: use · ${place === 'base' ? 'B: build · ' : ''}M: menu`;
+      : `${locked || noLock ? '' : 'Click to look around · '}WASD: walk · Shift: run · Space: jump · E: use · ${place === 'base' && !host ? 'B: build · ' : ''}M: menu`;
   }
 
   return {
@@ -616,8 +671,12 @@ export function createWalk(app) {
     get build() { return build; },
     get near() { return near; },
     say: speak,
-    enter(where) {
+    get host() { return host; },
+    get avatars() { return avatars; },
+    refreshBase() { if (place === 'base') rebuild(); },
+    enter(where, visit = null) {
       this.exit();
+      host = visit;
       place = where;
       line = '';
       scene.background = app.sky().background;
@@ -636,6 +695,7 @@ export function createWalk(app) {
       shipSpot = null;
       clear();
       place = null;
+      host = null;
       keys.clear(); rest();
       showUi();
     },
@@ -668,6 +728,7 @@ export function createWalk(app) {
         w.p.userData.swing(time + w.seed, stop ? 0 : 1);
       }
       for (const f of ticks) f(dt);
+      updateAvatars(dt);
       camera.position.set(me.pos.x, me.pos.y + EYE + Math.sin(me.bob) * 0.035, me.pos.z);
       camera.rotation.set(me.pitch, me.yaw, 0);
       camera.updateMatrixWorld();
@@ -683,7 +744,7 @@ export function createWalk(app) {
         if (score > best) { best = score; near = u; }
       }
       if (lights.length) {
-        const lamps = app.base().filter((p) => p[0] === 'lamp').map((p) => ({ p, d: Math.hypot(p[1] - me.pos.x, p[3] - me.pos.z) + Math.abs(p[2] * LEVEL - me.pos.y) })).sort((a, b) => a.d - b.d);
+        const lamps = pieces().filter((p) => p[0] === 'lamp').map((p) => ({ p, d: Math.hypot(p[1] - me.pos.x, p[3] - me.pos.z) + Math.abs(p[2] * LEVEL - me.pos.y) })).sort((a, b) => a.d - b.d);
         lights.forEach((l, i) => { const q = lamps[i]?.p; l.intensity = q ? 9 : 0; if (q) l.position.set(q[1], q[2] * LEVEL + 2.5, q[3]); });
       }
       if (build && !app.menuOpen()) aim();

@@ -52,3 +52,26 @@ export function cleanBase(list) {
     && Number.isFinite(p[1]) && Number.isFinite(p[3]) && Math.hypot(p[1], p[3]) < PLOT
     && Number.isInteger(p[2]) && p[2] >= 0 && p[2] <= 4 && [0, 1, 2, 3].includes(p[4])).slice(0, MAX_PIECES);
 }
+
+// A whole base as short text, five characters per piece, so it can be shared live.
+const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const TYPES = Object.keys(PIECES); // new pieces go at the end, so older codes keep working
+export function encodeBase(list) {
+  return list.map(([type, x, level, z, turn]) => {
+    let n = TYPES.indexOf(type) + 32 * (Math.round(x * 2) + 80) + 8192 * (Math.round(z * 2) + 80) + 2097152 * level + 16777216 * turn;
+    let out = '';
+    for (let i = 0; i < 5; i++) { out += ABC[n % 64]; n = Math.floor(n / 64); }
+    return out;
+  }).join('');
+}
+export function decodeBase(text) {
+  if (typeof text !== 'string') return [];
+  const list = [];
+  for (let i = 0; i + 5 <= text.length && list.length < MAX_PIECES; i += 5) {
+    let n = 0;
+    for (let k = 4; k >= 0; k--) n = n * 64 + ABC.indexOf(text[i + k]);
+    if (n < 0) continue;
+    list.push([TYPES[n % 32], (Math.floor(n / 32) % 256 - 80) / 2, Math.floor(n / 2097152) % 8, (Math.floor(n / 8192) % 256 - 80) / 2, Math.floor(n / 16777216) % 4]);
+  }
+  return cleanBase(list);
+}

@@ -12,6 +12,7 @@ import { createUI } from './ui.js';
 import { createWalk } from './walk.js';
 import { createTouch } from './touch.js';
 import { createNet, cleanName } from './net.js';
+import { encodeBase } from './base.js';
 
 const SAVE_KEY = 'starfarer-save-v1';
 const DOCK_RANGE = 220;
@@ -134,6 +135,9 @@ const ui = createUI({
   walking: () => Boolean(walk.place),
   walkStation: () => goWalk('station'),
   walkBase: () => goWalk('base'),
+  visit: visitBase,
+  visits: () => G.visits !== false,
+  toggleVisits: () => { G.visits = G.visits === false; save(); },
   launch,
   travel: startQuantum,
   jump,
@@ -156,6 +160,7 @@ walk = createWalk({
   where: () => ({ system: G.system, index: G.station }),
   shipType: () => S.activeShip(G).type,
   base: () => G.base,
+  walkers: () => { const key = placeKey(); return [...net.pilots.values()].filter((p) => p.walk?.key === key); },
   save,
   touch: () => touch.on,
   menuOpen: () => !$('panel').hidden,
@@ -166,15 +171,46 @@ walk = createWalk({
   launch: () => { stopWalk(); launch(); },
 });
 
-function goWalk(where) {
+// Which place on foot you are in. Players with the same key see each other.
+const placeKey = () => (walk.place === 'station' ? `s:${G.system}:${G.station}` : `b:${visiting ? visiting.id : net.me}`);
+
+let visiting = null; // the player whose base you are in, or on the way to
+function stopVisit() { const v = visiting; visiting = null; v?.leave?.(); }
+function visitBase(id) {
+  const p = net.pilots.get(id);
+  if (!p || !['docked', 'walk'].includes(mode)) return;
+  stopVisit();
+  const v = { id, name: p.name, pieces: null, leave: null };
+  visiting = v;
+  ui.message(`Taking the shuttle to ${v.name}'s base…`);
+  v.leave = net.visit(id, (list) => {
+    if (visiting !== v) return;
+    const first = !v.pieces;
+    v.pieces = list;
+    if (!first) walk.refreshBase();
+    else if (['docked', 'walk'].includes(mode)) goWalk('base', v);
+    else stopVisit();
+  }, () => {
+    if (visiting !== v) return;
+    const inside = walk.host === v;
+    stopVisit();
+    if (!inside) { ui.message(`${v.name}'s base cannot be visited right now.`); return; }
+    goWalk('station');
+    walk.say(`${v.name}'s base has closed, so the shuttle brought you back.`);
+  });
+}
+
+function goWalk(where, host = null) {
+  if (visiting !== host) stopVisit();
   ui.close();
   mode = 'walk';
-  walk.enter(where);
+  walk.enter(where, host);
   renderPass.scene = walk.scene;
   renderPass.camera = walk.camera;
   bloom.strength = 0.18; // softer glow indoors
 }
 function stopWalk() {
+  stopVisit();
   if (!walk.place) return;
   walk.exit();
   renderPass.scene = scene;
@@ -267,6 +303,7 @@ function shareState(now) {
   net.send({
     s: G.system, t: myShip().type, m: (inFlight() || mode === 'quantum') && !document.hidden ? 1 : 0,
     p: player.pos.toArray().map((v) => round(v, 10)), q: player.quat.toArray().map((v) => round(v, 1000)),
+    w: walk.place && !document.hidden ? { k: placeKey(), p: walk.me.pos.toArray().map((v) => round(v, 100)), y: round(walk.me.yaw, 100) } : null,
     v: mode === 'flight' ? Math.round(player.speed) : 0,
     hp: Math.max(0, Math.round((player.hull / st.hull) * 100)), sh: Math.round((player.shield / st.shield) * 100),
   });
@@ -360,6 +397,7 @@ function shipImage(type) {
 }
 
 function save() {
+  net.shareBase(G.visits === false ? null : encodeBase(G.base));
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch { /* storage unavailable */ }
 }
 
@@ -918,6 +956,7 @@ function start(saved) {
   refreshShipMesh();
   mode = 'docked';
   ui.openStation();
+  net.shareBase(G.visits === false ? null : encodeBase(G.base));
 }
 
 let stored = null;
@@ -931,4 +970,4 @@ if (window.claude?.hot?.ready) window.claude.hot.ready(boot);
 else boot(window.claude?.hot?.data);
 
 // Used by the automated browser test.
-window.game = { walk, goWalk, keys, mouse, net, remotes, enterArena, quality, camera, fx, get state() { return G; }, get mode() { return mode; }, get enemies() { return enemies; }, player, spawnPirates, step, loadSystem, dock, get stations() { return stations; } };
+window.game = { visitBase, walk, goWalk, keys, mouse, net, remotes, enterArena, quality, camera, fx, get state() { return G; }, get mode() { return mode; }, get enemies() { return enemies; }, player, spawnPirates, step, loadSystem, dock, get stations() { return stations; } };

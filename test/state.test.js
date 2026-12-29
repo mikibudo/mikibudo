@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SYSTEMS, SHIPS } from '../js/data.js';
 import * as S from '../js/state.js';
-import { PIECES, pieceBoxes, sameSpot, cleanBase, LEVEL } from '../js/base.js';
+import { PIECES, pieceBoxes, sameSpot, cleanBase, LEVEL, PLOT, MAX_PIECES, encodeBase, decodeBase } from '../js/base.js';
 import { readPilot, cleanName } from '../js/net.js';
 
 test('every link goes both ways and every ship is sold somewhere', () => {
@@ -87,4 +87,14 @@ test('base pieces: turning, overlaps and saves', () => {
   for (const id of Object.keys(PIECES)) assert.ok(pieceBoxes([id, 0, 0, 0, 3]).length);
   const old = S.newGame(); delete old.base;
   assert.deepEqual(S.loadGame(old).base, []);
+});
+
+test('a full base survives sharing and fits in one 4 KiB message', () => {
+  const types = Object.keys(PIECES);
+  const list = Array.from({ length: MAX_PIECES }, (_, i) => [types[i % types.length], (i % 99) / 2 - 25, i % 5, 25 - (i % 101) / 2, i % 4]);
+  assert.deepEqual(decodeBase(encodeBase(list)), list);
+  assert.ok(JSON.stringify({ b: encodeBase(list) }).length < 4096);
+  assert.deepEqual(decodeBase('!!!!!<b>x'), []);
+  assert.deepEqual(decodeBase(42), []);
+  assert.ok(decodeBase('_'.repeat(5000)).every((p) => Math.hypot(p[1], p[3]) < PLOT));
 });

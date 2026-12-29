@@ -93,7 +93,7 @@ export function createUI(app) {
     <li><b>On foot:</b> choose <b>Walk around the station</b> to visit the shops, the lounge and your ship in the hangar.</li>
     <li><b>Your base:</b> choose <b>Go to my base</b>, then <b>Build</b>. Every piece is free. Walls snap to the edges of floor squares, and you can build up to 5 floors high.</li>
     <li><b>Making money:</b> buy goods where they are cheap and sell them in another place. Pirates pay a bounty.</li>
-    <li><b>Other players:</b> open Multiplayer to fight in the Arena, or open the map in flight to find pilots in your system.</li></ul>
+    <li><b>Other players:</b> open Multiplayer to fight in the Arena, or open the map in flight to find pilots in your system. Choose <b>Visit base</b> next to a name to walk around their base. Players in the same station or base can see each other.</li></ul>
     ${button('reset', 'ask', 'Start a new game', false, 'quiet')}`;
 
   const TABS = { market: ['Market', market], multiplayer: ['Multiplayer', () => multiplayer()], shipyard: ['Shipyard', shipyard], fleet: ['My ships', fleet], upgrades: ['Upgrades', upgrades], help: ['How to play', help] };
@@ -105,18 +105,25 @@ export function createUI(app) {
     const list = $('pilots');
     if (!list) return;
     $('netstatus').textContent = status();
-    const rows = [...app.net().pilots.values()].sort((a, b) => b.kills - a.kills);
-    list.replaceChildren(...(rows.length ? rows : [null]).map((p) => {
+    const rows = [...app.net().pilots.values()].sort((a, b) => b.kills - a.kills).map((p) => {
+      const where = p.flying ? SYSTEMS[p.system].name : p.walk?.key.startsWith('b:') ? 'at a base' : p.walk ? 'walking in a station' : 'docked';
+      const act = list.dataset.offer === 'intercept' && p.flying && p.system === app.game().system ? 'intercept'
+        : list.dataset.offer === 'visit' && p.open ? 'visit' : '';
+      return { id: p.id, act, text: `${p.name} · ${SHIPS[p.type].name} · ${where} · destroyed ${p.kills}` };
+    });
+    // Redraw only when something changed, so a button never vanishes under a finger.
+    const key = JSON.stringify(rows);
+    if (list.dataset.key === key) return;
+    list.dataset.key = key;
+    list.replaceChildren(...(rows.length ? rows : [{ text: 'No other pilots are online right now.' }]).map((row) => {
       const div = document.createElement('div');
       div.className = 'card';
       const text = document.createElement('div');
-      text.textContent = p
-        ? `${p.name} · ${SHIPS[p.type].name} · ${p.flying ? SYSTEMS[p.system].name : 'docked'} · destroyed ${p.kills}`
-        : 'No other pilots are online right now.';
+      text.textContent = row.text;
       div.append(text);
-      if (p && list.dataset.intercept && p.flying && p.system === app.game().system) {
+      if (row.act) {
         const b = document.createElement('button');
-        b.dataset.act = 'intercept'; b.dataset.arg = p.id; b.textContent = 'Fly to';
+        b.dataset.act = row.act; b.dataset.arg = row.id; b.textContent = row.act === 'visit' ? 'Visit base' : 'Fly to';
         div.append(b);
       }
       return div;
@@ -127,10 +134,11 @@ export function createUI(app) {
     `<div class="card"><img src="${app.shipImage(type)}" alt=""><div><b>${s.name}</b> <em>${s.role}</em><br><small>${statLine(s)}</small></div>
      <div>${button('arena', type, 'Fight', false, 'go')}</div></div>`).join('');
 
-  const pilotBox = (intercept) => `<h2>Pilots online</h2><small id="netstatus"></small><div id="pilots" ${intercept ? 'data-intercept="1"' : ''}></div>`;
+  const pilotBox = (act) => `<h2>Pilots online</h2><small id="netstatus"></small><div id="pilots" data-offer="${act}"></div>`;
 
   const multiplayer = () => `<label class="name">Your name <input id="callsign" maxlength="16" autocomplete="off"></label>
-    ${pilotBox(false)}
+    ${pilotBox('visit')}
+    <p><small>${app.visits() ? 'Other pilots can visit your base. They can look around but not change anything.' : 'Your base is closed to visitors.'}</small> ${button('visits', '', app.visits() ? 'Close my base' : 'Open my base')}</p>
     <h2>Arena: pick any ship for free</h2>
     <p><small>Everyone starts equal and loses nothing. You can also meet other pilots in the normal systems: there, being destroyed costs you your cargo, and stations are safe zones.</small></p>
     ${arenaShips()}`;
@@ -139,7 +147,7 @@ export function createUI(app) {
     panel.hidden = false;
     panel.className = '';
     panel.innerHTML = `<header><h1>Arena</h1><div>${button('close', '', app.touch() ? 'Back to fight' : 'Back to fight (N)', false, 'go')}${button('leave', '', 'Leave arena', false, 'quiet')}</div></header>
-      <p>You destroyed <b>${app.net().own.k}</b> and lost <b>${app.net().own.d.n}</b>.</p>${pilotBox(false)}<h2>Change ship</h2>${arenaShips()}`;
+      <p>You destroyed <b>${app.net().own.k}</b> and lost <b>${app.net().own.d.n}</b>.</p>${pilotBox('')}<h2>Change ship</h2>${arenaShips()}`;
     actions = { close: () => { close(); app.closeMap(); }, leave: () => { close(); app.leaveArena(); }, arena: (t) => { close(); app.enterArena(t); } };
     fillPilots();
   }
@@ -180,6 +188,8 @@ export function createUI(app) {
       back: close,
       walk: () => app.walkStation(),
       base: () => app.walkBase(),
+      visit: (id) => app.visit(id),
+      visits: () => { app.toggleVisits(); openStation(); },
       buy: trade(S.buyCargo),
       sell: trade(S.sellCargo),
       buyShip: (t) => { const ok = S.buyShip(app.game(), t); if (ok) { tab = 'fleet'; message(`${SHIPS[t].name} bought. Choose "Fly this" to use it.`); } done(ok); },
@@ -215,7 +225,7 @@ export function createUI(app) {
       ${here.links.map((id) => button('jump', id, `${SYSTEMS[id].name} · danger ${'★'.repeat(SYSTEMS[id].danger)}`)).join('')}
       <h2>Quantum travel in ${here.name}</h2>
       ${local.map((s, i) => button('travel', i, `${s.name} (${s.planet}) · ${s.dist} m`)).join('')}
-      ${pilotBox(true)}`;
+      ${pilotBox('intercept')}`;
     fillPilots();
     actions = {
       close: () => { close(); app.closeMap(); },
