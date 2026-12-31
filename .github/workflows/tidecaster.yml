@@ -24,8 +24,11 @@ jobs:
       - name: Validate the plugin
         run: |
           curl -sfL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_${{ matrix.name }}.zip
-          unzip -q pv.zip
-          PV=./pluginval.exe; [ "${{ matrix.name }}" = macOS ] && PV=./pluginval.app/Contents/MacOS/pluginval
+          if [ "${{ matrix.name }}" = macOS ]; then
+            unzip -q pv.zip; PV=./pluginval.app/Contents/MacOS/pluginval
+          else
+            cmake -E tar xf pv.zip; PV=./pluginval.exe      # the Windows runner has no unzip
+          fi
           "$PV" --strictness-level 8 --validate-in-process --skip-gui-tests --validate "$PWD/build/Tidecaster_artefacts/Release/VST3/Tidecaster.vst3"
       - name: Package
         run: |
