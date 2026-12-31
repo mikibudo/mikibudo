@@ -1,0 +1,41 @@
+name: Tidecaster
+on:
+  push:
+    paths: ['synth/**', '.github/workflows/tidecaster.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, name: macOS }
+          - { os: windows-latest, name: Windows }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { shell: bash, working-directory: synth } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release --parallel 4
+      - name: Test the sound engine
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Validate the plugin
+        run: |
+          curl -sfL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_${{ matrix.name }}.zip
+          unzip -q pv.zip
+          PV=./pluginval.exe; [ "${{ matrix.name }}" = macOS ] && PV=./pluginval.app/Contents/MacOS/pluginval
+          "$PV" --strictness-level 8 --validate-in-process --skip-gui-tests --validate "$PWD/build/Tidecaster_artefacts/Release/VST3/Tidecaster.vst3"
+      - name: Package
+        run: |
+          mkdir out && cd build/Tidecaster_artefacts/Release
+          if [ "${{ matrix.name }}" = macOS ]; then
+            mkdir pkg && cp -R VST3/Tidecaster.vst3 AU/Tidecaster.component Standalone/Tidecaster.app pkg/
+            for b in pkg/*; do codesign --force --deep -s - "$b"; done
+            ditto -c -k pkg ../../../out/Tidecaster-macOS.zip
+          else
+            cp -R VST3/Tidecaster.vst3 Standalone/Tidecaster.exe ../../../out/
+          fi
+      - uses: actions/upload-artifact@v4
+        with: { name: 'Tidecaster-${{ matrix.name }}', path: synth/out, if-no-files-found: error }
