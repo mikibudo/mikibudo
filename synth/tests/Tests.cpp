@@ -7,7 +7,8 @@ static void check (bool ok, juce::String what) { std::cout << (ok ? "  ok   " : 
 struct Head : juce::AudioPlayHead { double ppq = 0, bpm = 120; bool playing = false; juce::Optional<PositionInfo> getPosition() const override { PositionInfo i; i.setBpm (bpm); i.setPpqPosition (ppq); i.setIsPlaying (playing); return i; } };
 struct Rig
 {
-    Processor p; Head head; double sr; int block;
+    // On the heap, as in a host: Windows gives the main thread only 1 MB of stack.
+    std::unique_ptr<Processor> owned = std::make_unique<Processor>(); Processor& p = *owned; Head head; double sr; int block;
     Rig (double s = 48000, int b = 512) : sr (s), block (b) { p.setPlayHead (&head); p.setRateAndBufferSizeDetails (s, b); p.prepareToPlay (s, b); }
     using Ev = std::pair<double, MidiMessage>;
     juce::AudioBuffer<float> play (double secs, std::vector<Ev> ev)
@@ -30,11 +31,12 @@ static int peakBin (const std::vector<float>& s) { int k = 3; for (int i = 3; i 
 
 int main (int argc, char** argv)
 {
+    juce::SystemStats::setApplicationCrashHandler ([] (void*) { std::cout << "CRASH\n" << juce::SystemStats::getStackBacktrace() << std::endl; });
     juce::ScopedJuceInitialiser_GUI gui; const juce::String shots = argc > 1 ? argv[1] : "";
     {   std::cout << "Tuning\n"; Rig r; r.p.set (pVelAmp, 0); auto b = r.play (1.5, { { 0, on (69) } }); const auto s = spectrum (b, 20000); const int k = peakBin (s); const double a = std::log (s[(size_t) k - 1]), c = std::log (s[(size_t) k]), d = std::log (s[(size_t) k + 1]), hz = (k + 0.5 * (a - d) / (a - 2 * c + d)) * 48000 / 32768; check (std::abs (hz - 440) < 0.2, "A4 plays at " + juce::String (hz, 2) + " Hz"); }
     {   std::cout << "Aliasing\n"; for (int nt : { 84, 96, 103 }) { Rig r; r.p.set (osc (0, oPos), 0.6667f); r.p.set (osc (0, oRandPhase), 0); auto b = r.play (1.5, { { 0, on (nt) } }); const auto s = spectrum (b, 20000); const double f = 440 * std::pow (2.0, (nt - 69) / 12.0) / 48000 * 32768; float pk = 0, bad = 0;
             for (int i = 20; i < 10900; ++i) { const double h = i / f; const bool harm = std::abs (h - std::round (h)) * f < 8; if (harm) pk = juce::jmax (pk, s[(size_t) i]); else bad = juce::jmax (bad, s[(size_t) i]); } const float dB = 20 * std::log10 (bad / pk); check (dB < -60, "saw at note " + juce::String (nt) + ": worst non-harmonic below 16 kHz is " + juce::String (dB, 1) + " dB"); } }
-    {   std::cout << "Presets\n"; for (auto& info : Processor (  ).presets()) { if (info.factory < 0) continue; Rig r; r.p.loadPreset (info); auto b = r.play (4, { { 0.01, on (48) }, { 0.01, on (55) }, { 0.01, on (60) }, { 2, off (48) }, { 2, off (55) }, { 2, off (60) } }); float l = 0; for (double t = 0; t < 1.7; t += 0.1) l = juce::jmax (l, rms (b, 48000, t, t + 0.3)); const float dB = 20 * std::log10 (l + 1.0e-9f), pk = b.getMagnitude (0, b.getNumSamples());
+    {   std::cout << "Presets\n"; for (auto& info : std::make_unique<Processor>()->presets()) { if (info.factory < 0) continue; Rig r; r.p.loadPreset (info); auto b = r.play (4, { { 0.01, on (48) }, { 0.01, on (55) }, { 0.01, on (60) }, { 2, off (48) }, { 2, off (55) }, { 2, off (60) } }); float l = 0; for (double t = 0; t < 1.7; t += 0.1) l = juce::jmax (l, rms (b, 48000, t, t + 0.3)); const float dB = 20 * std::log10 (l + 1.0e-9f), pk = b.getMagnitude (0, b.getNumSamples());
             check (finite (b) && dB > -36 && dB < -5, info.name + ": " + juce::String (dB, 1) + " dB, peak " + juce::String (pk, 2)); } }
     {   std::cout << "MIDI controller\n"; Rig r; const int t = flt (0, fCut); r.p.setNonRealtime (true); r.p.learn (t); r.play (0.05, { { 0, MidiMessage::controllerEvent (1, 74, 64) } }); check (r.p.ccFor (t) == 74 && r.p.learning() < 0, "MIDI Learn binds CC 74 to the cutoff");
         r.play (0.05, { { 0, MidiMessage::controllerEvent (3, 74, 127) } }); check (r.p.param (t)->getValue() > 0.999f, "turning the knob up opens the cutoff"); r.play (0.05, { { 0, MidiMessage::controllerEvent (1, 74, 0) } }); check (r.p.param (t)->getValue() < 0.001f, "turning it down closes it");
